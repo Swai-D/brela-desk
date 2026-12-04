@@ -41,5 +41,6 @@ When you ask it to **fix, correct, rewrite, draft or check**, or when BRELA retu
 - **Privacy** (Settings → AI assistant): when on, long numbers such as ID, TIN and phone numbers are hidden from the AI, so it will say "hidden" if you ask for one.
 - Each question counts toward the AI limits and appears in the AI usage report as **chat**.
 - A role with **Change a case's assignee and due date** can press the bin to clear the conversation.
+- The same material is used when the AI prepares a document from a draft template or with no template ([Fill a template on a case](help:documents/fill-a-template-on-a-case)).
 
 See also: [The case page](help:cases/case-page), [AI settings](help:settings/ai-settings), [Submit and track](help:cases/submit-and-track).

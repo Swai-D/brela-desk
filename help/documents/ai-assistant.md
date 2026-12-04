@@ -11,7 +11,7 @@ order: 14
 | **Prepare documents wizards** | **No.** Fixed rules, same result every time |
 | **Import from BRELA** | **No.** Fixed rules |
 | Filling an **approved** template | **No** |
-| Filling a **draft** template or no template | Yes |
+| Filling a **draft** template or no template | Yes, with the **whole case** (details, checklist, history, comments, company details and documents), the same material as [Ask about this case](help:cases/ask-about-this-case) |
 | **Smart fill** from a client's message | Yes |
 | Creating a template **from an accepted document** | Yes |
 | **Teach the template** | Yes |

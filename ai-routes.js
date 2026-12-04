@@ -92,6 +92,8 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    ctx=mk(prof,{...cd.data,...(opt.over||{})})}
   return{c,client,cd:cd.data,people,ctx,blanks}};
  app.get('/api/cases/:id/context',wrap(async(req,res)=>{const x=await contextFor(+req.params.id);res.json({values:x.ctx.values,data:x.cd,profile:x.client.profile,people:x.people,keys:[...new Set([...COMMON_KEYS,...Object.keys(x.client.profile),...Object.keys(x.cd)])]})}));
+ // the whole case material (same as "Ask about this case"): details, checklist, history, comments, company details and documents
+ const {material:caseMaterial}=require('./case-material')({q,one,contextFor,E});
 
  // ---------- templates
  const TLIST=`SELECT t.id,t.name,t.kind,t.description,t.case_type_id,ct.name AS case_type,t.keywords,t.status,t.version,t.uses,t.clean_runs,(t.docx_name IS NOT NULL) AS has_docx,t.updated_at FROM templates t LEFT JOIN case_types ct ON ct.id=t.case_type_id`;
@@ -255,10 +257,14 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    return res.json({text:r.text,missing:r.missing,mode:'fill',run_id:rec.id,template:{id:t.id,name:t.name,status:t.status,version:t.version},doc_name:docName,ai_used:false})}
   await guard(req,'generate');const s=await AI.getSettings(),w=E.withhold(x.ctx,s.privacy);
   const vals=Object.fromEntries(Object.entries(w.values).filter(([k,v])=>String(v).trim()&&!/^person_\d+_/.test(k)));
+  // the same whole-case context as "Ask about this case": what BRELA asked, the checklist, the documents, the company history
+  const mat=await caseMaterial(id,[docName,t&&t.name,clean(b.instructions)].filter(Boolean).join(' '),s.privacy,true);
   const user=[`DOCUMENT TO PREPARE: ${docName}`,`CASE: ${x.c.code}, ${x.c.type}, client: ${x.client.name}`,`LANGUAGE: ${s.language}`,
    t&&t.ai_notes?`RULES FOR THIS DOCUMENT TYPE:\n${t.ai_notes}`:'',clean(b.instructions)?`EXTRA INSTRUCTIONS FROM THE USER:\n${clean(b.instructions)}`:'',
    t?`TEMPLATE (follow its structure and wording exactly; {{...}} marks the variable parts, {{#list}}...{{/list}} repeats for each person):\n<<<TEMPLATE\n${t.body}\nTEMPLATE>>>`:'No template exists yet: use the standard layout for this kind of document.',
    `FACTS (JSON, use only these):\n${JSON.stringify({values:vals,people:w.lists.people})}`,
+   `CASE MATERIAL (the whole case: details, checklist, history, comments, company details and documents). Use it to fill the document and to follow what BRELA asked. Do not copy the [C1]/[D1] ids, the section labels or the words "CASE MATERIAL" into the document. Never invent what is not here.\n${mat.text}`,
+   mat.unreadable.length?`Documents whose text could not be read (do not guess their content): ${mat.unreadable.map(u=>u.name).join(', ')}`:'',
    w.withheld.length?`These values are withheld for privacy; write each one exactly as its {{token}} where it belongs: ${w.withheld.join(', ')}`:''].filter(Boolean).join('\n\n');
   const out=await run(req,{kind:'generate',mode:'ai',caseId:id,templateId:t&&t.id,user});
   const r=E.render(out.text,x.ctx);const missing=E.gaps(r.text);

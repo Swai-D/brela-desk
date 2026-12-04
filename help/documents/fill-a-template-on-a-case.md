@@ -1,7 +1,7 @@
 ---
 title: Fill a template on a case (the robot icon)
 summary: Prepare one document for a checklist item: choose a template, fill the gaps, save as Word, teach.
-keywords: prepare a document, robot icon, fill template, checklist item, gaps, fill the gaps, save to case as word, remember, no ai used, extra instructions, teach, approved, instant
+keywords: prepare a document, robot icon, fill template, checklist item, gaps, fill the gaps, save to case as word, remember, no ai used, extra instructions, teach, approved, instant, case context, whole case, ai
 order: 13
 ---
 This is for one document at a time (the wizards make several at once).
@@ -24,6 +24,12 @@ This is for one document at a time (the wizards make several at once).
 ## When a document is made by a wizard
 
 If a template is made by a wizard, the window closes and the wizard opens at once. If a document still needs answers (for example a required question was never answered), a dialog says which wizard it is and lists what is missing. Press **Open <wizard name>** to go straight there, or **Not now** to stay on the case. You never have to look for the wizard yourself.
+
+## What the AI knows
+
+When the AI prepares a document (a draft template or no template), it reads the **whole case**, the same material as [Ask about this case](help:cases/ask-about-this-case): the case details, the checklist, the history (including what BRELA asked to correct), the comments, the company details and people, and the text of the case's and the company's documents. It uses them to fill the form, not only the company fields, so the wording follows the real case.
+
+The **FACTS** on file stay the source of names, numbers and dates. Anything the material does not contain stays as a yellow `[[gap]]` for a person to fill. The AI never invents a detail.
 
 ## Privacy
 
