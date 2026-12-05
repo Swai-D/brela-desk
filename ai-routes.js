@@ -178,8 +178,8 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   let added=0;
   if(!tidOfTemplate(t)){ // your own Word file: new [LABELS] in the edited file get their questions
    try{const sc=await E.docxScan(req.file.buffer),wid=await wizardOfTemplateId(t.id),row=wid&&await one('SELECT fields FROM wizards WHERE id=$1',[wid]);
-    if(row){const have=new Set((row.fields||[]).map(f=>f.key)),nf=wizardFieldsFor(sc,await knownKeys()).fields.filter(f=>!have.has(f.key));
-     if(nf.length){await q('UPDATE wizards SET fields=$2::jsonb,updated_at=now() WHERE id=$1',[wid,JSON.stringify([...(row.fields||[]),...nf])]);added=nf.length}}}catch{}}
+    if(row){const known=await knownKeys(),have=new Set((row.fields||[]).map(f=>f.key)),nf=wizardFieldsFor(sc,known).fields.filter(f=>!have.has(f.key)),mapped=await mapWizardFields(req,nf,known);
+     if(mapped.length){await q('UPDATE wizards SET fields=$2::jsonb,updated_at=now() WHERE id=$1',[wid,JSON.stringify([...(row.fields||[]),...mapped])]);added=mapped.length}}}catch{}}
   await audit(req,'template.docx',`${t.name}: Word form replaced (${name})`);res.json({ok:1,version,body,questions_added:added})}));
 
  // ---------- your own Word file as a template: the [LABELS] you highlighted yellow are filled from the Company, the rest become wizard questions
@@ -189,6 +189,36 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   for(const r of await q(`SELECT DISTINCT jsonb_object_keys(profile) AS k FROM clients WHERE jsonb_typeof(profile)='object'`))k.add(String(r.k).toUpperCase());
   const P=n=>({full_name:'Person '+n,roles:['director','secretary','shareholder'],nationality:'Tanzanian',address:'x',dob:'1990-01-01',shares:'1',occupation:'x',previous_names:'x',other_directorships:'x',email:'x',phone:'x'}),ctx=E.buildContext({client:{name:'x',phone:'x',email:'x'},profile:{},people:[P(1),P(2),P(3)]});
   for(const x of Object.keys(ctx.values))k.add(x.toUpperCase());for(const x of Object.keys(E.packageValues(ctx)))k.add(x);return k};
+ // a new yellow [LABEL] often means a detail the Company already holds under another name ([CLIENT] = client_name).
+ // These aliases cover the common wording; the AI maps the rest against the real keys (mapWizardFields below).
+ const LABEL_ALIASES={CLIENT:'client_name',CLIENT_NAME:'client_name',CUSTOMER:'client_name',CUSTOMER_NAME:'client_name',
+  COMPANY:'company_name',COMPANY_NAME:'company_name',NAME_OF_COMPANY:'company_name',COMPANY_NAMES:'proposed_names',
+  REGISTERED_OFFICE:'registered_office',OFFICE:'registered_office',PHYSICAL_ADDRESS:'registered_office',BUSINESS_ADDRESS:'registered_office',
+  POSTAL_ADDRESS:'postal_address',P_O_BOX:'postal_address',PO_BOX:'postal_address',
+  TIN:'tin',TAX_IDENTIFICATION_NUMBER:'tin',TAXPAYER_IDENTIFICATION_NUMBER:'tin',
+  BUSINESS_ACTIVITY:'business_activity',MAIN_ACTIVITY:'business_activity',ACTIVITY:'business_activity',NATURE_OF_BUSINESS:'business_activity',
+  SHARE_CAPITAL:'share_capital',CAPITAL:'share_capital',AUTHORISED_CAPITAL:'share_capital',AUTHORIZED_CAPITAL:'share_capital',ISSUED_CAPITAL:'share_capital',
+  NUMBER_OF_SHARES:'number_of_shares',SHARES_ISSUED:'number_of_shares',TOTAL_SHARES:'number_of_shares',
+  SHARE_VALUE:'share_value',NOMINAL_VALUE:'share_value',NOMINAL_VALUE_PER_SHARE:'share_value',
+  DATE_OF_INCORPORATION:'date_of_incorporation',INCORPORATION_DATE:'date_of_incorporation',
+  INCORPORATION_NO:'incorporation_no',CERTIFICATE_NO:'incorporation_no',REGISTRATION_NO:'incorporation_no',COMPANY_NUMBER:'incorporation_no',
+  FINANCIAL_YEAR_END:'financial_year_end',YEAR_END:'financial_year_end',
+  OBJECTS:'objects',OBJECTS_OF_COMPANY:'objects',
+  TODAY:'today',DATE:'today',DATE_OF_DOCUMENT:'today',DOCUMENT_DATE:'today',
+  CASE_CODE:'case_code',TRACK_NUMBER:'track_number',TRACKING_NUMBER:'track_number',BRELA_TRACK_NUMBER:'track_number',
+  CLIENT_PHONE:'client_phone',PHONE:'client_phone',TELEPHONE:'client_phone',MOBILE:'client_phone',
+  CLIENT_EMAIL:'client_email',EMAIL:'client_email'};
+ const labelWords=l=>String(l||'').toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').replace(/_OPT$/,'');
+ const aliasKey=(label,known)=>{
+  const u=labelWords(label),direct=LABEL_ALIASES[u]||LABEL_ALIASES[u.replace(/^THE_/,'')];
+  if(direct&&known.has(direct.toUpperCase()))return direct;
+  const has=w=>new RegExp('(^|_)'+w+'(_|$)').test(u);
+  if(has('CLIENT')&&has('NAME'))return 'client_name';if(has('COMPANY')&&has('NAME'))return 'company_name';
+  if(has('REGISTERED')&&has('OFFICE'))return 'registered_office';if(has('POSTAL')&&(has('ADDRESS')||has('BOX')))return 'postal_address';
+  if(has('BUSINESS')&&has('ACTIVITY'))return 'business_activity';if(has('SHARE')&&has('CAPITAL'))return 'share_capital';
+  if(has('NUMBER')&&has('SHARE'))return 'number_of_shares';if(has('INCORPORATION')&&has('DATE'))return 'date_of_incorporation';
+  if(has('INCORPORATION')&&has('NO'))return 'incorporation_no';
+  return null};
  const wizardFieldsFor=(sc,known)=>{
   const fields=[],out=[];
   for(const l of sc.labels){const lk=l.key.toLowerCase(),isKnown=known.has(l.key)||known.has(l.key.replace(/_OPT$/,''));
@@ -207,9 +237,10 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   const match=clean(b.match)||name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(w=>w.length>2).join(', '),kw=(/^[tf]0\d[ab]?\s/i.test(match)?'x ':'')+match.replace(/,/g,' ');
   const t=await one(`INSERT INTO templates(name,kind,description,ai_notes,keywords,docx_name,docx_data,docx_defaults,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,'{}'::jsonb,$8) RETURNING id`,[name,b.kind==='FORM'?'FORM':'DOCUMENT',clean(b.description).slice(0,400)||'Your own Word file: yellow [LABELS] are filled from the Company and the wizard',null,kw.slice(0,300),fname.slice(0,200),req.file.buffer,req.user.id]);
   await q('INSERT INTO template_versions(template_id,version,body,note,source,created_by) VALUES($1,1,$2,$3,$4,$5)',[t.id,body||name,'Made from an uploaded Word file','manual',req.user.id]);
-  // the wizard that asks for what the Company does not hold
-  const {fields,out}=wizardFieldsFor(sc,known);
-  const w=await cleanWizard({title:name,description:`Fills "${name}" from the Company and your answers.`,icon:'bx-file',match,fields,docs:[{template_id:t.id,name}],active:true},null);
+  // the wizard that asks for what the Company does not hold; new labels are mapped to the details already on file
+  const {fields,out}=wizardFieldsFor(sc,known),mapped=await mapWizardFields(req,fields,known);
+  for(const o of out){const f=mapped.find(x=>String(x.key).toLowerCase()===String(o.key).toLowerCase());if(f&&f.maps_to&&String(f.maps_to).toLowerCase()!==String(o.key).toLowerCase())o.maps_to=f.maps_to}
+  const w=await cleanWizard({title:name,description:`Fills "${name}" from the Company and your answers.`,icon:'bx-file',match,fields:mapped,docs:[{template_id:t.id,name}],active:true},null);
   let wid=w.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'wizard',n=1;await ensureWizards();while(await one('SELECT 1 FROM wizards WHERE id=$1',[wid]))wid=wid.replace(/-\d+$/,'')+'-'+(++n);
   const pos=(await one('SELECT coalesce(max(position),0)+1 AS n FROM wizards')).n;
   await q('INSERT INTO wizards(id,title,description,icon,match,fields,docs,rules,checks,position,active) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11)',[wid,w.title,w.description,w.icon,w.match,JSON.stringify(w.fields),JSON.stringify(w.docs),JSON.stringify(w.rules),JSON.stringify(w.checks),pos,true]);
@@ -225,6 +256,51 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   const rec=await AI.record({userId:req.user.id,caseId,templateId,kind,mode,provider:out.provider,model:out.model,usage:out.usage,ms:out.ms,output:out.text});return{...out,run_id:rec.id}}
  const loadTemplate=async id=>{if(!id)return null;const t=await one('SELECT * FROM templates WHERE id=$1',[+id]);if(!t)fail(404,'Template not found');return{...t,body:await bodyOf(t)}};
  const tryGuard=async(req,kind)=>{try{await guard(req,kind);return true}catch{return false}};
+ // Connect the questions a Word file asks to details the system already holds. The static aliases run first; the AI
+ // then looks at every remaining label and chooses an existing company/case key when one clearly belongs there.
+ const mapWizardFields=async(req,fields,known)=>{
+  const out=(fields||[]).map(f=>({...f}));
+  const asked=out.filter(f=>!f.core&&f.type!=='choice'&&!f.article&&!/^clause_/.test(f.key));
+  for(const f of asked){const a=aliasKey(f.label,known);if(a&&a!==String(f.key).toLowerCase())f.maps_to=a}
+  const rest=asked.filter(f=>!f.maps_to||String(f.maps_to).toLowerCase()===String(f.key).toLowerCase());
+  if(!rest.length||!await tryGuard(req,'map'))return out;
+  try{
+   const user=[`Map each yellow [LABEL] of a Word template to a detail the system already keeps for the company or the case.`,
+    `For each label choose exactly one key from the list below when that key clearly holds the value for this place; otherwise use null. Never invent a key.`,
+    `Return ONLY JSON: {"map":{"<field_key>":"<existing_key>" or null}}`,
+    `EXISTING KEYS:\n${[...known].sort().join(', ')}`,
+    `LABELS:\n${rest.map(f=>`- ${f.key}: ${String(f.label||'').replace(/\s*\(optional\)$/i,'')}`).join('\n')}`].join('\n\n');
+   const r=await run(req,{kind:'map',mode:'ai',user,maxTokens:1500});
+   const j=AI.parseJSON(r.text),m=j.map||{};
+   for(const f of rest){const v=String(m[f.key]||'').toLowerCase();if(v&&known.has(v.toUpperCase())&&v!==String(f.key).toLowerCase())f.maps_to=v}
+  }catch{}
+  return out};
+ // Fill the [[gaps]] / yellow [LABELS] a document still has, from the whole case material (the same context as
+ // "Ask about this case"). A value is used only when it is already on file or the AI can point to it in the material;
+ // anything else stays a gap, so a document never contains invented facts.
+ const fillGapsFromAI=async(req,{caseId,keys,docName,template,ctx})=>{
+  const want=[...new Set((keys||[]).map(k=>String(k||'').trim()).filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k)))];
+  if(!want.length)return {};
+  const x=ctx?{ctx}:await contextFor(caseId),lower={};
+  for(const [k,v] of Object.entries((x.ctx&&x.ctx.values)||{})){const t=String(v??'').trim();if(t)lower[String(k).toLowerCase()]=t}
+  const out={};
+  for(const k of want){const v=lower[k.toLowerCase()];if(v)out[k]=v}
+  const rest=want.filter(k=>out[k]===undefined);
+  if(!rest.length||!await tryGuard(req,'fill-gaps'))return out;
+  try{
+   const s=await AI.getSettings();
+   const mat=await caseMaterial(caseId,[docName,template&&template.name].filter(Boolean).join(' '),s.privacy,true);
+   const user=[`FILL THESE PLACEHOLDERS from the case material below.`,
+    `Return ONLY JSON: {"values":{"<placeholder_key>":"<value>"}}. Use the placeholder keys exactly as given.`,
+    `Copy a value only when it is clearly stated in the case material (case details, checklist, history, comments, company details or documents). Never guess or invent. Leave a key out when the value is not there.`,
+    `PLACEHOLDERS:\n${rest.map(k=>`- ${k}: ${E.labelFromKey(k)}`).join('\n')}`,
+    `CASE MATERIAL:\n${mat.text}`].join('\n\n');
+   const r=await run(req,{kind:'fill-gaps',mode:'ai',caseId,templateId:template&&template.id,user,maxTokens:Math.min(6000,Math.max(800,rest.length*120))});
+   const j=AI.parseJSON(r.text),vals=j.values||{};
+   const byLower=Object.fromEntries(rest.map(k=>[k.toLowerCase(),k]));
+   for(const [k,v] of Object.entries(vals)){const key=byLower[String(k).toLowerCase()];if(key&&clean(v))out[key]=clean(v)}
+  }catch{}
+  return out};
  const templatize=async(req,{kind,caseId,templateId,user,text})=>{try{const out=await run(req,{kind,mode:'ai',caseId,templateId,user,maxTokens:Math.min(16000,Math.max(2000,Math.ceil(text.length/2)))});return out.text.length>=text.length*0.6&&/\{\{[a-z#]/.test(out.text)?out.text:null}catch{return null}};
 
 
@@ -267,8 +343,14 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    mat.unreadable.length?`Documents whose text could not be read (do not guess their content): ${mat.unreadable.map(u=>u.name).join(', ')}`:'',
    w.withheld.length?`These values are withheld for privacy; write each one exactly as its {{token}} where it belongs: ${w.withheld.join(', ')}`:''].filter(Boolean).join('\n\n');
   const out=await run(req,{kind:'generate',mode:'ai',caseId:id,templateId:t&&t.id,user});
-  const r=E.render(out.text,x.ctx);const missing=E.gaps(r.text);
-  res.json({text:r.text,missing,mode:'ai',run_id:out.run_id,template:t?{id:t.id,name:t.name,status:t.status,version:t.version}:null,doc_name:docName,ai_used:true,model:out.model,withheld:w.withheld.length})}));
+  const r=E.render(out.text,x.ctx);let text=r.text;
+  // The AI sometimes leaves a [[gap]] even though the detail is on file, or writes a gap under another name.
+  // Fill what the case already holds, then ask the AI once more to find the rest in the whole case material.
+  const gaps0=E.gaps(text),filled={};
+  if(gaps0.length){const vals=await fillGapsFromAI(req,{caseId:id,keys:gaps0,docName,template:t,ctx:x.ctx});
+   if(Object.keys(vals).length){text=E.applyGaps(text,vals);Object.assign(filled,vals)}}
+  const missing=E.gaps(text);
+  res.json({text,missing,filled:Object.keys(filled),mode:'ai',run_id:out.run_id,template:t?{id:t.id,name:t.name,status:t.status,version:t.version}:null,doc_name:docName,ai_used:true,model:out.model,withheld:w.withheld.length})}));
 
  app.post('/api/cases/:id/ai/apply-gaps',wrap(async(req,res)=>{
   const id=+req.params.id,b=req.body||{},vals=b.values||{};let text=String(b.text||'');
@@ -322,7 +404,9 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    const user=[`Convert this accepted document into a reusable template.`,`Replace the details that change from client to client (names, addresses, numbers, dates, amounts, ID numbers) with {{field_key}} placeholders (lowercase letters, digits, underscores). Prefer these keys when they fit: ${COMMON_KEYS.join(', ')}, client_name, client_phone, client_email, case_code, today. For repeated person blocks use {{#directors}}...{{/directors}} (also shareholders, secretaries, beneficial_owners, people) with {{index}}, {{name}}, {{nationality}}, {{id_number}}, {{address}}, {{shares}} inside.`,
     `Keep all fixed wording, order, headings, numbering and formatting exactly as they are. Do not summarise, shorten, add or remove content. Output only the template.`,`DOCUMENT:\n<<<\n${text}\n>>>`].join('\n\n');
    const out=await templatize(req,{kind:'template',user,text});if(out){body=out;aiUsed=true}}
-  const t=await one(`INSERT INTO templates(name,kind,description,ai_notes,case_type_id,keywords,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[name,kindOf(b.kind),clean(b.description)||null,clean(b.ai_notes)||null,+b.case_type_id||null,clean(b.keywords)||null,req.user.id]);
+  // make it usable straight away: its name is also the wording that suggests it for a checklist item
+  const keywords=(clean(b.keywords)||name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()).slice(0,300);
+  const t=await one(`INSERT INTO templates(name,kind,description,ai_notes,case_type_id,keywords,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[name,kindOf(b.kind),clean(b.description)||(aiUsed?'Made from an accepted document with AI':'Made from an uploaded document'),clean(b.ai_notes)||null,+b.case_type_id||null,keywords||null,req.user.id]);
   await q('INSERT INTO template_versions(template_id,version,body,note,source,created_by) VALUES($1,1,$2,$3,$4,$5)',[t.id,body,aiUsed?'Created from an accepted document with AI':'Created from an uploaded document',aiUsed?'ai':'manual',req.user.id]);
   res.json({id:t.id,ai_used:aiUsed,fields:E.fields(body)})}));
 
@@ -373,9 +457,11 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   const t=await one('SELECT * FROM templates WHERE id=$1 AND docx_data IS NOT NULL',[+b.template_id]);if(!t)fail(404,'This template has no original Word file');
   const item=b.item_id?await one('SELECT id,name FROM case_docs WHERE id=$1 AND case_id=$2',[+b.item_id,id]):null;
   if(b.item_id&&!item)fail(400,'That checklist item is not on this case');
+  // "Use the AI" skips the wizard and lets the AI fill the original file from the whole case material.
+  const force=!!b.force_ai;
   // one way to make documents: an official form is made by its wizard from the saved answers, so the result is the same everywhere
   const pkg=tidOfTemplate(t),own=!pkg,tid=pkg||String(t.id);
-  for(const w of await wizRows(true)){const s=SC.compose(w),answers=await savedAnswers(id,s.id),cv=SC.companyView((await contextFor(id,{scn:s,answers})).ctx);
+  if(!force)for(const w of await wizRows(true)){const s=SC.compose(w),answers=await savedAnswers(id,s.id),cv=SC.companyView((await contextFor(id,{scn:s,answers})).ctx);
    if(!s.jobs(answers,cv).some(j=>pkg?j.tid===pkg:String(j.template_id)===tid))continue;
    const need_=s.fields.filter(f=>f.req&&!f.show&&!String(answers[f.key]||'').trim());
    if(need_.length)needWizard(`Answer the required questions of "${s.title}" first: ${need_.map(f=>f.label).join(', ')}.`,{wizard:s.id,wizard_title:s.title,reason:'answers',questions:need_.map(f=>f.label)});
@@ -383,9 +469,14 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    if(made.length){await log(id,req.user.id,`prepared ${made.length} document${made.length===1?'':'s'} for "${s.title}"`);
     const j=made[0];return res.json({file:{...j.file,pdf:j.pdf||null},files:made.map(m=>({...m.file,pdf:m.pdf||null,title:m.title})),missing:j.missing||[],clauses:0,filled:j.filled,people:r.people,rest:j.missing||[],wizard:s.id})}}
   const wid=pkg?(WIZ_OF[pkg]||'directors'):await wizardOfTemplateId(t.id);
-  if(wid){const w=await getWizard(wid,true);needWizard(`This ${pkg?'form':'template'} is made by the "${w?w.title:wid}" wizard. Open Prepare documents on the case, answer its questions, and press Prepare.`,{wizard:wid,wizard_title:w?w.title:wid,reason:'wizard'})}
+  if(!force&&wid){const w=await getWizard(wid,true);needWizard(`This ${pkg?'form':'template'} is made by the "${w?w.title:wid}" wizard. Open Prepare documents on the case, answer its questions, and press Prepare.`,{wizard:wid,wizard_title:w?w.title:wid,reason:'wizard'})}
   const values={...(t.docx_defaults||{}),...E.packageValues(x.ctx)};
   let r;try{r=await E.docxFill(t.docx_data,values,{custom:own})}catch(e){fail(400,'Could not fill this Word template: '+e.message)}
+  // anything still yellow is looked up in the whole case material (case details, company details, documents, history)
+  if(r.missing.length){const keys=r.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
+   if(keys.length){const extra=await fillGapsFromAI(req,{caseId:id,keys,docName:(item&&item.name)||t.name,template:t,ctx:x.ctx});
+    if(Object.keys(extra).length){const merged={...values};for(const [k,v] of Object.entries(extra))merged[k]=v;
+     try{r=await E.docxFill(t.docx_data,merged,{custom:own})}catch{}}}}
   const name=(item?item.name:t.name).replace(/[\\/:*?"<>|]+/g,' ').trim()||'Document';
   const f=await saveDocx(req,x,t,r,name,item);
   const needs=E.personNeeds(r.missing,x.ctx);
@@ -462,6 +553,11 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    const x=await contextFor(caseId,{scn:s,answers,over:j.over}),values={...(t.docx_defaults||{}),...E.packageValues(x.ctx,{kind:/^T/.test(j.tid||'')?'resolution':''})};
    for(const k of x.blanks)if(values[k]===undefined||values[k]===null)values[k]='';
    let r;try{r=await E.docxFill(t.docx_data,values,{custom:!!j.template_id})}catch(e){out.push({...row,error:'Could not fill this template: '+e.message});continue}
+   // when a document is really generated, look up the remaining yellow labels in the whole case material
+   if(generate&&r.missing.length){const keys=r.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
+    if(keys.length){const extra=await fillGapsFromAI(req,{caseId,keys,docName:row.title,template:t,ctx:x.ctx});
+     if(Object.keys(extra).length){const merged={...values};for(const [k,v] of Object.entries(extra))merged[k]=v;
+      try{r=await E.docxFill(t.docx_data,merged,{custom:!!j.template_id})}catch{}}}}
    row.missing=r.missing.filter(m=>!/^\?/.test(m)).map(m=>E.labelFromKey(m));row.filled=r.filled;
    if(generate){
     const fn=row.title.replace(/[\\/:*?"<>|]+/g,' ').trim(),item=FORMKEY[j.tid]?await one(`SELECT id,name FROM case_docs WHERE case_id=$1 AND name ILIKE $2 ORDER BY done,id LIMIT 1`,[caseId,'%'+FORMKEY[j.tid]+'%']):null;

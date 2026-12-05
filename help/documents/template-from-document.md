@@ -11,8 +11,10 @@ role: SENIOR
 
 1. **Templates → Add from a file → From an accepted document**.
 2. Upload a **.docx** file, or a **PDF that has real text** (not a photo), or paste the text.
-3. Give the template a name and press the button. The AI marks the parts that change (names, dates, numbers) as fields.
+3. Give the template a name and press the button. The AI marks the parts that change (names, dates, numbers) as fields. The name also becomes the template's **match words**, and it gets a description, so it is suggested for a matching checklist item straight away.
 4. Review the text and fields, then save. The template starts as **Draft**.
+
+When you prepare a document from this template, the AI fills its fields from the case details, the company details and the documents on the case. Details the AI cannot find stay as yellow `[[gaps]]` for a person to fill ([Fill a template on a case](help:documents/fill-a-template-on-a-case)).
 
 ## Messages
 

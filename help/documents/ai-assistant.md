@@ -8,10 +8,12 @@ order: 14
 
 | Feature | AI? |
 |---|---|
-| **Prepare documents wizards** | **No.** Fixed rules, same result every time |
+| **Prepare documents wizards** | **No by default.** Fixed rules, same result every time; tick **Use the AI** to fill the remaining marks |
 | **Import from BRELA** | **No.** Fixed rules |
-| Filling an **approved** template | **No** |
+| Filling an **approved** template | **No by default**; **Use the AI** regenerates it from the whole case |
 | Filling a **draft** template or no template | Yes, with the **whole case** (details, checklist, history, comments, company details and documents), the same material as [Ask about this case](help:cases/ask-about-this-case) |
+| Filling a **Word template** (official or your own) | Instantly from the details on file; **Use the AI** also fills its yellow marks from the whole case |
+| A new yellow `[LABEL]` in an uploaded Word file | Yes: the AI links it to the closest detail already on file, so it fills without a question |
 | **Smart fill** from a client's message | Yes |
 | Creating a template **from an accepted document** | Yes |
 | **Teach the template** | Yes |

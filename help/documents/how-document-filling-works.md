@@ -19,6 +19,7 @@ Understanding this helps you fix a wrong document at the source.
 | Rule | Meaning |
 |---|---|
 | **Gaps** | If a required value is unknown (a date, an amount, a person's missing detail), the placeholder stays highlighted in yellow so someone fills it by hand and nothing wrong is signed. |
+| **AI gap fill** | When the AI is set up, a final pass reads the whole case and fills the remaining yellow `[[gaps]]` and `[LABELS]` from it, even when they were written under another name. A detail that is truly nowhere in the case stays yellow. The AI never invents one. |
 | **Optional details** | A detail marked "if any" (previous names, other directorships, an attendee's role) is simply left blank when nobody has it. It is never left yellow. |
 | **People lists follow the company** | The official forms have a fixed number of numbered slots (for example three directors on Form 131, seven members on a resolution). The app counts the people on the **Company** tab, removes the empty slots and copies the last slot for every extra person, so a company with one director gets one director block and a company with five gets five. See below. |
 | **Business occupation** | The occupation saved for the person. If none is saved: **Director** for a director, **Secretary** for a secretary. |

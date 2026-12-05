@@ -481,7 +481,7 @@ function compose(row){
     if(d.per){D.pipe(a[d.per]).forEach(n=>o.push({template_id:+d.template_id,name:d.name||'Document',who:n,over:{person_name:n}}))}else o.push({template_id:+d.template_id,name:d.name||'Document'})}
    return o},
   derive:(a,c)=>{const base=b?b.derive(a,c):{V:{},B:[]},V={...base.V},B=[...base.B];
-   for(const f of fields)if(f.maps_to&&a[f.key]){const k=String(f.maps_to).toLowerCase(),v=D.formatValue(f.fmt||'raw',f.type==='bool'?'':a[f.key]);if(v!=='')V[k]=v}
+   for(const f of fields)if(f.maps_to&&a[f.key]){const k=String(f.maps_to).toLowerCase(),fk=String(f.key).toLowerCase(),v=D.formatValue(f.fmt||'raw',f.type==='bool'?'':a[f.key]);if(v!==''){V[k]=v;if(fk!==k)V[fk]=v}}
    const env=envOf(a,c,V);
    for(const r of rules){const k=String(r.key||'').toLowerCase();if(!k)continue;const v=D.run(r.expr,env,c);env[k]=v;if(v!=='')V[k]=v;else if(r.blank)B.push(k.toUpperCase())}
    return{V,B}},
@@ -489,6 +489,8 @@ function compose(row){
   people:(a,c)=>b?b.people(a,c):[]}}
 // what the case page needs to draw the form
 // the form for the UI (functions removed)
-const publicDef=(s,ctx,profile)=>({aiDraft:!!s.aiDraft,id:s.id,title:s.title,icon:s.icon,desc:s.desc,fields:s.fields.map(f=>({key:f.key,label:f.label,type:f.type,req:f.req,from:f.from,max:f.max,ph:f.ph,help:f.help,group:f.group||'Questions',show:f.show,opts:f.opts,cols:f.cols,ai:f.ai,article:f.article,pair:f.pair,pairOf:f.pairOf,def:f.article?((profile||{})[f.key.slice(4)]||f.def):f.def}))});
+const publicDef=(s,ctx,profile)=>({aiDraft:!!s.aiDraft,id:s.id,title:s.title,icon:s.icon,desc:s.desc,fields:s.fields.map(f=>({key:f.key,label:f.label,type:f.type,req:f.req,from:f.from,max:f.max,ph:f.ph,help:f.help,group:f.group||'Questions',show:f.show,opts:f.opts,cols:f.cols,ai:f.ai,article:f.article,pair:f.pair,pairOf:f.pairOf,def:f.article?((profile||{})[f.key.slice(4)]||f.def):f.def,
+  // a question mapped to a company/case detail is offered with that value already in it (the person can change it)
+  prefill:f.maps_to&&ctx&&ctx.values?String(ctx.values[String(f.maps_to).toLowerCase()]??''):''}))});
 const comma_=comma;
 module.exports={BUILTIN,byId,compose,companyView,publicDef,words,joinAnd,fmtD,ordD,addDays,tc,ARTICLE_KEYS,list,comma:comma_,matchRe};

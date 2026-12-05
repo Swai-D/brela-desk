@@ -35,7 +35,8 @@ let cache=null;
 const load=()=>{if(cache&&process.env.NODE_ENV!=='development')return cache;const all=[];
  for(const [cat] of CATEGORIES){const d=path.join(DIR,cat);if(!fs.existsSync(d))continue;
   for(const f of fs.readdirSync(d).filter(x=>/^[a-z0-9-]+\.md$/.test(x))){
-   const raw=fs.readFileSync(path.join(d,f),'utf8'),m=raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/),meta={};
+   // guides may be saved with Windows line endings; the front-matter block is always parsed as plain \n
+   const raw=fs.readFileSync(path.join(d,f),'utf8').replace(/\r\n/g,'\n'),m=raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/),meta={};
    if(m)for(const ln of m[1].split('\n')){const k=ln.match(/^(\w+):\s*(.*)$/);if(k)meta[k[1]]=k[2].trim()}
    const body=m?m[2]:raw;all.push({category:cat,slug:f.slice(0,-3),title:meta.title||f.slice(0,-3),summary:meta.summary||'',keywords:meta.keywords||'',order:+meta.order||99,role:(meta.role||'').toUpperCase(),body})}}
  all.sort((a,b)=>CATEGORIES.findIndex(c=>c[0]===a.category)-CATEGORIES.findIndex(c=>c[0]===b.category)||a.order-b.order||a.title.localeCompare(b.title));

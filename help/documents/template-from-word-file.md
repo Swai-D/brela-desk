@@ -5,7 +5,7 @@ keywords: own word file, my word file, custom template, upload word, yellow labe
 order: 12
 role: SENIOR
 ---
-Use this when you have your own document (a letter, a contract, a form) and want it filled automatically **inside the same Word file**, so the result looks exactly like your original. No AI is used.
+Use this when you have your own document (a letter, a contract, a form) and want it filled automatically **inside the same Word file**, so the result looks exactly like your original. The app fills it instantly from the Company and your answers. When you tick **Use the AI**, the AI also fills the yellow marks it can find in the whole case.
 
 ## Prepare the Word file once
 
@@ -25,6 +25,7 @@ Use this when you have your own document (a letter, a contract, a form) and want
 | You see | Meaning |
 |---|---|
 | **Filled from the Company** | The app already holds it: for example `[COMPANY NAME]`, `[REGISTERED OFFICE]`, `[INCORPORATION NO]`, `[TODAY]`, `[DIRECTOR 1 NAME]`, `[SECRETARY NAME]`, the share capital |
+| **Mapped to a saved detail** | A new label such as `[WHAT THE COMPANY SELLS]` is linked by the AI to the detail already on file (here `business_activity`), so it fills without asking. The wizard question opens with that value already in it, and you can still change it |
 | **Asked in the wizard** | A question is added. Labels with DATE become a date question, FEE, AMOUNT or PRICE a money question (written as 1,200,000), NUMBER OF a number question |
 | **Asked in the wizard (optional)** | The `, IF ANY` labels |
 | **Include / Leave out question** | Your yellow wording without brackets |
@@ -35,9 +36,11 @@ A wizard with your template's name is created automatically. A Manager can chang
 
 On a case open **Prepare documents**, choose your wizard, answer the questions, press **Check** and then **Generate**. You get the Word file and a PDF copy. The robot icon on a checklist item opens the same wizard, so the result is the same wherever you start ([Prepare documents](help:documents/prepare-documents)).
 
+On the robot icon you can also tick **Use the AI to fill this template from the case**. That skips the wizard and fills your original Word file directly from the case details, company details, documents and history. The AI looks up every yellow mark it can; a detail that is truly nowhere in the case stays highlighted for a person.
+
 ## Change the file later
 
-Open the template, go to the **Word / PDF** tab, press **Download Word**, edit it in Word and use **Upload edited Word**. New labels in the edited file get new wizard questions automatically.
+Open the template, go to the **Word / PDF** tab, press **Download Word**, edit it in Word and use **Upload edited Word**. New labels in the edited file get new wizard questions automatically, and the AI maps each one to the closest detail already on file.
 
 Deleting the template also removes the wizard made for it.
 

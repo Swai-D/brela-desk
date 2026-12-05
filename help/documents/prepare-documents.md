@@ -4,7 +4,7 @@ summary: On a case, answer a few questions and every form and resolution is fill
 keywords: pdf, pdf copy, upload to brela, prepare documents, wizard, generate, check, resolution, form 213a, 213b, 131, 57a, 57b, one click, fill, scenario, suggested, answers saved, warnings, missing details, regenerate
 order: 1
 ---
-**Prepare documents** is a card on every case. It uses the company's saved details and the official Word templates. **No AI is involved**: the same answers always give the same documents, so the team's work is to **cross-check and sign**.
+**Prepare documents** is a card on every case. It uses the company's saved details and the official Word templates. **No AI is involved by default**: the same answers always give the same documents, so the team's work is to **cross-check and sign**. If you tick **Use the AI to fill this template from the case**, the AI also fills the remaining yellow marks from the whole case.
 
 ## Steps
 

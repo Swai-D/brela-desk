@@ -6,7 +6,7 @@ order: 13
 ---
 This is for one document at a time (the wizards make several at once).
 
-> **Official forms, resolutions and your own Word templates use the wizard.** When you choose an official template (Forms 131, 213a, 213b, 57a, 57b and the resolutions and notices) or a template made from your own Word file, **Prepare** changes to **Answer the questions** and opens the matching wizard of [Prepare documents](help:documents/prepare-documents). You get exactly the same document wherever you start. Only your own templates follow the steps below.
+> **Official forms, resolutions and your own Word templates use the wizard.** When you choose an official template (Forms 131, 213a, 213b, 57a, 57b and the resolutions and notices) or a template made from your own Word file, **Prepare** changes to **Answer the questions** and opens the matching wizard of [Prepare documents](help:documents/prepare-documents). You get exactly the same document wherever you start. Tick **Use the AI to fill this template from the case** to skip the wizard and let the AI fill the original file instead.
 
 ## Steps
 
@@ -14,8 +14,9 @@ This is for one document at a time (the wizards make several at once).
 2. Choose the **Template** (items suggest one from its match words). Name the **Document name**.
 3. Press **Prepare** (**Answer the questions** for an official template).
    - **Approved** template: **No AI used**, filled instantly.
-   - **Draft** template: the AI prepares it using the template as the format guide. Tick **Use the AI even though this template is approved** to regenerate an approved one.
-   - **No template**: the AI writes it in the standard layout.
+   - **Draft** template: the AI prepares it using the template as the format guide.
+   - **Word template** (official or your own): filled instantly from the details on file.
+   - Tick **Use the AI to fill this template from the case** to let the AI fill even an approved, official or own Word template from the whole case. For a Word template it skips the wizard and fills your original file directly.
 4. In **Fill the gaps**, type the missing details. Tick **Remember these on this case** so next time they are filled automatically.
 5. Read the text carefully ("the AI can make mistakes") and edit it.
 6. Press **Save to case as Word (.docx)**. The file is attached to the item, which is ticked when no gaps remain. A PDF copy is saved next to it, and the message shows **Download Word** and **Download PDF**.
@@ -29,7 +30,7 @@ If a template is made by a wizard, the window closes and the wizard opens at onc
 
 When the AI prepares a document (a draft template or no template), it reads the **whole case**, the same material as [Ask about this case](help:cases/ask-about-this-case): the case details, the checklist, the history (including what BRELA asked to correct), the comments, the company details and people, and the text of the case's and the company's documents. It uses them to fill the form, not only the company fields, so the wording follows the real case.
 
-The **FACTS** on file stay the source of names, numbers and dates. Anything the material does not contain stays as a yellow `[[gap]]` for a person to fill. The AI never invents a detail.
+The **FACTS** on file stay the source of names, numbers and dates. After the document is made, a second AI pass reads the whole case again and fills any yellow `[[gap]]` or `[LABEL]` it can find there, even when the field was written under another name. Anything the material does not contain stays as a yellow gap for a person to fill. The AI never invents a detail.
 
 ## Privacy
 

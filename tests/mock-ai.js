@@ -6,6 +6,22 @@ function answer(user,sysText){
  if(/Reply with the single word OK\./.test(user))return 'OK';
  if(/Return ONLY a JSON object/.test(user))return '```json\n'+JSON.stringify({values:{business_activity:'Retail of farm produce',share_capital:'TZS 1,000,000','Bad Key':'x'},people:[{full_name:'Zawadi Mushi',roles:['director','shareholder','astronaut'],nationality:'Tanzanian',id_number:'19900101-12345',shares:'100'},{full_name:''}],notes:'Capital was given in words only'})+'\n```';
  if(/(Turn this finished, accepted document|Convert this accepted document)/.test(user)){const d=(user.match(/DOCUMENT:\n<<<\n([\s\S]*?)\n>>>/)||[])[1]||'';return d.split('Kilimo Fresh Limited').join('{{company_name}}')}
+ if(/^FILL THESE PLACEHOLDERS/.test(user)){
+  const vals={};
+  if(/\bbusiness_activity\b/.test(user))vals.business_activity='Retail of farm produce';
+  if(/\bregistered_office\b/.test(user))vals.registered_office='Plot 12, Mikocheni, Dar es Salaam';
+  if(/\bletter_date\b/i.test(user))vals.LETTER_DATE='21 November 2026';
+  if(/\bengagement_fee\b/i.test(user))vals.ENGAGEMENT_FEE='1,200,000';
+  if(/\bscope_of_work\b/i.test(user))vals.SCOPE_OF_WORK='Annual return';
+  return JSON.stringify({values:vals})}
+ if(/^Map each yellow \[LABEL\]/.test(user)){
+  const map={},re=/- ([a-z0-9_]+): (.+)/g;let m;
+  while((m=re.exec(user))){const key=m[1],label=m[2].toUpperCase();
+   if(/CLIENT|CUSTOMER/.test(label)&&/NAME/.test(label))map[key]='client_name';
+   else if(/COMPANY/.test(label)&&/NAME/.test(label))map[key]='company_name';
+   else if(/REGISTERED/.test(label)&&/OFFICE/.test(label))map[key]='registered_office';
+   else if(/SELLS|WHAT THE COMPANY DOES|NATURE OF TRADE|PRINCIPAL BUSINESS/.test(label))map[key]='business_activity';}
+  return JSON.stringify({map})}
  if(/^DOCUMENT TO PREPARE:/.test(user)){
   const name=(user.match(/^DOCUMENT TO PREPARE: (.*)$/m)||[])[1],lang=(user.match(/^LANGUAGE: (.*)$/m)||[])[1];let f={values:{},people:[]};try{f=JSON.parse((user.match(/FACTS \(JSON[^\n]*\):\n(.*)/)||[])[1])}catch{}
   const p=(f.people||[])[0]||{};

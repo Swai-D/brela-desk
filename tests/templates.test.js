@@ -7,7 +7,7 @@ const call=async(m,u,b,raw)=>{const r=await fetch(B+u,{method:m,headers:{...(b&&
 const ok=(n,c,x)=>{if(!c)fails++;console.log(c?'PASS':'FAIL',n,c?'':String(JSON.stringify(x)).slice(0,700))};
 const as=async(e,p)=>{ck='';await call('POST','/login',{email:e,password:p})};
 const mlog=async()=>(await fetch(MOCK+'/__log')).json(),mreset=()=>fetch(MOCK+'/__reset');
-const lastPrompt=async()=>{const l=(await mlog()).filter(x=>x.method==='POST'&&x.prov==='anthropic');const b=l[l.length-1].body;return b.messages[0].content};
+const lastPrompt=async()=>{const l=(await mlog()).filter(x=>x.method==='POST'&&x.prov==='anthropic'&&/^(DOCUMENT TO PREPARE:|CASE MATERIAL\n)/.test((((x.body||{}).messages||[])[0]||{}).content||''));const b=l[l.length-1].body;return b.messages[0].content};
 const BODY=`# MEMORANDUM OF ASSOCIATION
 Name of company: {{company_name}}
 Registered office: {{registered_office}}
@@ -71,19 +71,19 @@ Directors:
  ok('the AI is given the whole case (details, checklist, history, comments, company details), like "Ask about this case"',pr.includes('CASE MATERIAL')&&pr.includes('[C1] Case details')&&pr.includes('[C2] Document checklist')&&pr.includes('[C3] Case history')&&pr.includes('[C4] Comments')&&pr.includes('Kilimo Fresh Limited'),pr.slice(-2000));
  ok('PRIVACY: ID numbers, phone and email are NOT sent to the AI; names and company details are',!pr.includes('19900101-12345')&&!pr.includes('0712 345 678')&&!pr.includes('info@kilimo.co')&&pr.includes('{{person_1_id_number}}')&&pr.includes('Zawadi Mushi')&&pr.includes('Kilimo Fresh Limited')&&gen.withheld>0);
  ok('…yet the finished document has the real values, filled in locally',gen.text.includes('ID 19900101-12345')&&gen.text.includes('Phone: 0712 345 678')&&gen.text.includes('Director: Zawadi Mushi'),gen.text);
- ok('details the AI could not know stay as gaps for people to fill',gen.missing.includes('business_activity')&&!gen.missing.includes('registered_office')&&gen.text.includes('[[business_activity]]'),gen.missing);
+ ok('a second AI pass fills the remaining gaps from the whole case material',gen.filled.includes('business_activity')&&!gen.missing.includes('business_activity')&&!gen.missing.includes('registered_office')&&gen.text.includes('Activity: Retail of farm produce'),[gen.filled,gen.missing]);
  await as('boss@test.co',AP);await call('PUT','/ai/settings',{privacy:'off'});await mreset();await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'ai'});pr=await lastPrompt();
  ok('with privacy switched off the AI sees everything (a Manager\'s choice)',pr.includes('19900101-12345')&&pr.includes('0712 345 678')&&pr.includes('info@kilimo.co'));
  await call('PUT','/ai/settings',{privacy:'standard'});
  await as('sia@test.co',UP);await mreset();gen=(await call('POST',`/cases/${c.id}/ai/generate`,{doc_name:'Resolution of directors'})).j;pr=await lastPrompt();
  ok('without any template the AI uses the standard layout (the first step of teaching it)',gen.mode==='ai'&&gen.template===null&&/NO TEMPLATE/.test(gen.text)&&pr.includes('No template exists yet'));
  // ================= saving as a Word document
- const gapped=(await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'ai'})).j;
+ const gapped=(await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'fill'})).j;
  let sv=(await call('POST',`/cases/${c.id}/ai/save`,{text:gapped.text,item_id:item.id,filename:'MEMARTS draft',template_id:t1,mode:'ai'})).j;
  ok('saving with gaps still left stores the file but does not tick the checklist item',sv.file.filename==='MEMARTS draft.docx'&&sv.gaps>=1&&sv.ticked===false&&sv.needs_check===true&&(await call('GET','/cases/'+c.id)).j.docs.find(x=>x.id===item.id).done===false);
  const fileRes=await fetch(B+'/files/'+sv.file.id,{headers:{cookie:ck}}),buf=Buffer.from(await fileRes.arrayBuffer()),back=(await mammoth.extractRawText({buffer:buf})).value;
- ok('the saved file is a real Word document attached to the checklist item',buf.slice(0,2).toString()==='PK'&&back.includes('Name of company')===false&&back.includes('Director: Zawadi Mushi')&&(await call('GET','/cases/'+c.id)).j.docs.find(x=>x.id===item.id).files.some(f=>f.id===sv.file.id),back);
- const filled=(await call('POST',`/cases/${c.id}/ai/apply-gaps`,{text:gapped.text,values:{business_activity:'Retail of farm produce'}})).j.text;
+ ok('the saved file is a real Word document attached to the checklist item',buf.slice(0,2).toString()==='PK'&&back.includes('Name of company: Kilimo Fresh Limited')&&back.includes('Zawadi Mushi')&&(await call('GET','/cases/'+c.id)).j.docs.find(x=>x.id===item.id).files.some(f=>f.id===sv.file.id),back);
+ const filled=(await call('POST',`/cases/${c.id}/ai/apply-gaps`,{text:gapped.text,values:{business_activity:'Retail of farm produce',id_number:'19900101-99999',nationality:'Tanzanian'}})).j.text;
  sv=(await call('POST',`/cases/${c.id}/ai/save`,{text:filled,item_id:item.id,template_id:t1,mode:'ai'})).j;
  ok('a complete document waits for a second person to check it, and the history says how it was made',sv.gaps===0&&sv.ticked===false&&sv.needs_check===true&&(await call('GET','/cases/'+c.id)).j.docs.find(x=>x.id===item.id).done===false&&(await call('GET','/cases/'+c.id)).j.activity.some(x=>/prepared ".*" with AI \(template: Memorandum/.test(x.text)),sv);
  {const caseNow=async()=>(await call('GET','/cases/'+c.id)).j,saved=sv.file.id,me=(await call('GET','/me')).j;
@@ -119,6 +119,7 @@ Directors:
  const fd=(extra={})=>{const f=new FormData();f.append('file',new Blob([docx]),'accepted.docx');f.append('name','Certificate');for(const [k,v] of Object.entries(extra))f.append(k,v);return f};
  let fr=await call('POST','/templates/from-document',fd(),true);g=(await call('GET','/templates/'+fr.j.id)).j;
  ok('an accepted Word document becomes a template with fields (AI finds the variable parts)',fr.s===200&&fr.j.ai_used===true&&g.body.includes('{{company_name}}')&&g.versions[0].source==='ai'&&g.status==='DRAFT',[fr.s,fr.j,g.body]);
+ ok('a template made from a document is usable straight away: its name becomes its keywords and it gets a description',/certificate/i.test(g.keywords)&&!!g.description,[g.keywords,g.description]);
  fr=await call('POST','/templates/from-document',fd({use_ai:'false'}),true);g=(await call('GET','/templates/'+fr.j.id)).j;
  ok('without AI the text is kept as is, ready to mark up by hand',fr.j.ai_used===false&&g.body.includes('Kilimo Fresh Limited')&&!g.body.includes('{{'));
  const tf=new FormData();tf.append('name','From notes');tf.append('text','A plain letter of consent for {{name}} to act as a director of the company.');
@@ -126,6 +127,27 @@ Directors:
  const bad=new FormData();bad.append('file',new Blob(['x']),'photo.png');bad.append('name','Img');
  ok('unsupported files are refused clearly, a name is required, staff cannot',(r=>r.s===400&&/Unsupported/.test(r.j.error))(await call('POST','/templates/from-document',bad,true))&&(await call('POST','/templates/from-document',(()=>{const f=new FormData();f.append('text','some text that is long enough');return f})(),true)).s===400);
  await as('juma@test.co',UP);ok('staff cannot create templates from documents',(await call('POST','/templates/from-document',fd(),true)).s===403);
+ // ================= new Word labels are mapped to details already on file; "Use the AI" fills a Word file directly
+ await as('sia@test.co',UP);
+ {const JZ=require('jszip'),NS='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const run=(t,h)=>`<w:r>${h?'<w:rPr><w:highlight w:val="yellow"/></w:rPr>':''}<w:t xml:space="preserve">${t}</w:t></w:r>`,para=(...r)=>`<w:p>${r.join('')}</w:p>`;
+  const mk=async body=>{const z=new JZ();z.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+   z.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+   z.file('word/document.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${NS}"><w:body>${body}</w:body></w:document>`);return z.generateAsync({type:'nodebuffer'})};
+  const upDoc=async(buf,name)=>{const f=new FormData();f.append('file',new Blob([buf]),name+'.docx');f.append('name',name);const r=await fetch(B+'/templates/from-word',{method:'POST',headers:{cookie:ck},body:f});return{s:r.status,j:await r.json()}};
+  await call('PATCH',`/cases/${c.id}/data`,{set:{business_activity:'Retail of farm produce'}});
+  const mapDoc=await mk(para(run('Company: '),run('[COMPANY NAME]',1))+para(run('Sells: '),run('[WHAT THE COMPANY SELLS]',1))+para(run('Date: '),run('[LETTER DATE]',1)));
+  const mr=await upDoc(mapDoc,'Supply agreement'),mf=(mr.j.fields||[]).find(f=>String(f.key).toLowerCase()==='what_the_company_sells');
+  ok('a new Word label the AI can place is mapped to the saved company detail',mr.s===200&&mf&&mf.maps_to==='business_activity'&&mf.status==='asked',mr.j);
+  const scn=(await call('GET',`/cases/${c.id}/scenarios/${mr.j.wizard}`)).j,sf=scn.def.fields.find(f=>f.key==='what_the_company_sells');
+  ok('the mapped question opens with the company value already in it (the person can still change it)',sf&&sf.prefill==='Retail of farm produce',sf);
+  const forceDoc=await mk(para(run('Company: '),run('[COMPANY NAME]',1))+para(run('Fee TZS '),run('[ENGAGEMENT FEE]',1)));
+  const fr2=await upDoc(forceDoc,'Force AI letter');
+  const blocked=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:fr2.j.id});
+  ok('a Word template with a wizard still asks its questions first',blocked.s===409&&blocked.j.wizard===fr2.j.wizard,blocked.j);
+  const forced=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:fr2.j.id,force_ai:true});
+  const fb=Buffer.from(await (await fetch(B+'/files/'+forced.j.file.id,{headers:{cookie:ck}})).arrayBuffer()),ft=(await mammoth.extractRawText({buffer:fb})).value;
+  ok('"Use the AI" skips the wizard and fills the original Word file, finding the remaining details in the case',forced.s===200&&!forced.j.missing.length&&/KILIMO FRESH LIMITED/i.test(ft)&&/1,200,000/.test(ft),[forced.j.missing,ft]);}
  // ================= when the AI is unavailable
  await as('boss@test.co',AP);await call('PUT','/ai/settings',{provider:'anthropic',api_key:'bad-key-0000'});
  let eg=await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'ai'});
