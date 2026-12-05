@@ -20,14 +20,16 @@ You can also add a person from a wizard without leaving the case: choose **Add a
 |---|---|
 | **Full name** | Everything. Written in capitals on forms. |
 | **Roles** | Director, Shareholder, Secretary, Beneficial owner, Other. A person can have several. |
-| **Gender**, **Date of birth**, **Nationality**, **Occupation** | Form 213a and other appointment forms, and the director blocks of Form 131 |
+| **Gender**, **Date of birth**, **Nationality**, **Occupation** | Form 213a and other appointment forms, and the director blocks of Form 131. Date of birth uses a date picker. |
 | **ID / passport number** | Forms and the register |
 | **Shares**, **Share class**, **Share value**, **Ownership %** | Shareholding table, annual return, call on shares |
 | **Previous names**, **Other directorships** | Appointment forms |
-| **Address in parts** | Country, region, district, ward, sub-ward, street, road, house, plot, block, P.O. box, postcode, unsurveyed area, landmark. The forms join them into address lines. |
+| **Address in parts** | Country, region, district, ward, sub-ward and street are dropdowns that narrow down as you choose: pick the country, then the region, then the district, and so on. Road, house, plot, block, P.O. box, postcode, unsurveyed area and landmark are typed. The forms join them into address lines. |
 | **Email, phone** | Contact |
 
 A **surveyed** address uses plot, block and street. An **unsurveyed** area uses the unsurveyed area and landmark fields and replaces the street, plot and block on forms.
+
+The address dropdowns use the Tanzania location list saved with the app, so they work offline. Choosing a ward also fills the **post code** when the list has one. If a person already has an address part that is not in the list, it is kept and can still be selected.
 
 ## Edit or delete
 

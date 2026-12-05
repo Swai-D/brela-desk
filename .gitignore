@@ -1,3 +1,5 @@
 node_modules
 .env
 layouts
+# Source CSVs for tools/build-locations.js; the generated public/assets/data/tz-locations.json is committed.
+location_files_code/
