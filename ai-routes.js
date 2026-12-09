@@ -187,39 +187,76 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
  // ---------- your own Word file as a template: the [LABELS] you highlighted yellow are filled from the Company, the rest become wizard questions
  const guessType=l=>/\b(DATE|DAY)\b/.test(l)?'date':/\bTIME\b/.test(l)?'time':/\b(AMOUNT|FEE|PRICE|COST|SALARY|RENT|PAYMENT|TOTAL|BALANCE|CAPITAL)\b/.test(l)?'money':/\b(NUMBER OF|QUANTITY|QTY|COUNT)\b/.test(l)?'number':/\b(SCOPE|DESCRIPTION|PURPOSE|DETAILS|REASON|NOTES?|TERMS|ADDRESS)\b/.test(l)?'longtext':'text';
  const sentence=l=>{const t=String(l||'').replace(/,\s*IF ANY$/i,'').toLowerCase();return t.charAt(0).toUpperCase()+t.slice(1)};
- const knownKeys=async()=>{const k=new Set(COMMON_KEYS.map(x=>x.toUpperCase()));
-  for(const r of await q(`SELECT DISTINCT jsonb_object_keys(profile) AS k FROM clients WHERE jsonb_typeof(profile)='object'`))k.add(String(r.k).toUpperCase());
+ // The details the app can place for any case. A key that merely appears in SOME client's profile is not enough:
+ // a label for a detail THIS company does not hold must become a wizard question, not be promised as "from the Company".
+ const ALWAYS_KEYS=['client_name','client_phone','client_email','client_track_number','case_code','case_type','case_track_number','track_number','due_date','assignee_name','today','today_iso','year',
+  'company_name','company_type','principal_activities','business_activity','registered_office','postal_address','currency','share_class','share_capital','number_of_shares','share_value',
+  'tin','incorporation_no','date_of_incorporation','financial_year_end','objects'];
+ const knownKeys=async caseRef=>{const k=new Set([...ALWAYS_KEYS,...COMMON_KEYS].map(x=>x.toUpperCase()));
   const P=n=>({full_name:'Person '+n,roles:['director','secretary','shareholder'],nationality:'Tanzanian',address:'x',dob:'1990-01-01',shares:'1',occupation:'x',previous_names:'x',other_directorships:'x',email:'x',phone:'x'}),ctx=E.buildContext({client:{name:'x',phone:'x',email:'x'},profile:{},people:[P(1),P(2),P(3)]});
-  for(const x of Object.keys(ctx.values))k.add(x.toUpperCase());for(const x of Object.keys(E.packageValues(ctx)))k.add(x);return k};
+  for(const x of Object.keys(ctx.values))k.add(x.toUpperCase());for(const x of Object.keys(E.packageValues(ctx)))k.add(x);
+  // when a case is named, what that company/case really holds counts as well
+  if(caseRef){try{const ref=String(caseRef).trim(),cr=/^\d+$/.test(ref)?{id:+ref}:await one('SELECT id FROM cases WHERE lower(code)=lower($1)',[ref]);
+   if(cr){const x=await contextFor(cr.id);for(const y of Object.keys(x.ctx.values))k.add(y.toUpperCase());for(const y of Object.keys(E.packageValues(x.ctx)))k.add(y)}}catch{}}
+  return k};
  // a new yellow [LABEL] often means a detail the Company already holds under another name ([CLIENT] = client_name).
- // These aliases cover the common wording; the AI maps the rest against the real keys (mapWizardFields below).
- const LABEL_ALIASES={CLIENT:'client_name',CLIENT_NAME:'client_name',CUSTOMER:'client_name',CUSTOMER_NAME:'client_name',
+ // These aliases cover the common wording; the token rules below catch the rest ("COMPANY ADDRESS", "CASE NO", "PHONE NUMBER"...).
+ const LABEL_ALIASES={CLIENT:'client_name',CLIENT_NAME:'client_name',CUSTOMER:'client_name',CUSTOMER_NAME:'client_name',NAME_OF_CLIENT:'client_name',
   COMPANY:'company_name',COMPANY_NAME:'company_name',NAME_OF_COMPANY:'company_name',COMPANY_NAMES:'proposed_names',
   REGISTERED_OFFICE:'registered_office',OFFICE:'registered_office',PHYSICAL_ADDRESS:'registered_office',BUSINESS_ADDRESS:'registered_office',
-  POSTAL_ADDRESS:'postal_address',P_O_BOX:'postal_address',PO_BOX:'postal_address',
-  TIN:'tin',TAX_IDENTIFICATION_NUMBER:'tin',TAXPAYER_IDENTIFICATION_NUMBER:'tin',
+  COMPANY_ADDRESS:'registered_office',COMPANY_PHYSICAL_ADDRESS:'registered_office',REGISTERED_ADDRESS:'registered_office',
+  POSTAL_ADDRESS:'postal_address',P_O_BOX:'postal_address',PO_BOX:'postal_address',POST_OFFICE_BOX:'postal_address',
+  TIN:'tin',TIN_NO:'tin',TIN_NUMBER:'tin',COMPANY_TIN:'tin',TAX_IDENTIFICATION_NUMBER:'tin',TAXPAYER_IDENTIFICATION_NUMBER:'tin',
   BUSINESS_ACTIVITY:'business_activity',MAIN_ACTIVITY:'business_activity',ACTIVITY:'business_activity',NATURE_OF_BUSINESS:'business_activity',
+  COMPANY_ACTIVITIES:'business_activity',WHAT_THE_COMPANY_DOES:'business_activity',WHAT_THE_COMPANY_SELLS:'business_activity',
   SHARE_CAPITAL:'share_capital',CAPITAL:'share_capital',AUTHORISED_CAPITAL:'share_capital',AUTHORIZED_CAPITAL:'share_capital',ISSUED_CAPITAL:'share_capital',
   NUMBER_OF_SHARES:'number_of_shares',SHARES_ISSUED:'number_of_shares',TOTAL_SHARES:'number_of_shares',
   SHARE_VALUE:'share_value',NOMINAL_VALUE:'share_value',NOMINAL_VALUE_PER_SHARE:'share_value',
   DATE_OF_INCORPORATION:'date_of_incorporation',INCORPORATION_DATE:'date_of_incorporation',
   INCORPORATION_NO:'incorporation_no',CERTIFICATE_NO:'incorporation_no',REGISTRATION_NO:'incorporation_no',COMPANY_NUMBER:'incorporation_no',
-  FINANCIAL_YEAR_END:'financial_year_end',YEAR_END:'financial_year_end',
+  COMPANY_REGISTRATION_NO:'incorporation_no',COMPANY_REG_NO:'incorporation_no',REGISTRATION_NUMBER:'incorporation_no',CERTIFICATE_OF_INCORPORATION:'incorporation_no',
+  FINANCIAL_YEAR_END:'financial_year_end',YEAR_END:'financial_year_end',ACCOUNTING_DATE:'financial_year_end',
   OBJECTS:'objects',OBJECTS_OF_COMPANY:'objects',
   TODAY:'today',DATE:'today',DATE_OF_DOCUMENT:'today',DOCUMENT_DATE:'today',
-  CASE_CODE:'case_code',TRACK_NUMBER:'track_number',TRACKING_NUMBER:'track_number',BRELA_TRACK_NUMBER:'track_number',
-  CLIENT_PHONE:'client_phone',PHONE:'client_phone',TELEPHONE:'client_phone',MOBILE:'client_phone',
-  CLIENT_EMAIL:'client_email',EMAIL:'client_email'};
- const labelWords=l=>String(l||'').toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').replace(/_OPT$/,'');
+  CASE_CODE:'case_code',CASE_NUMBER:'case_code',CASE_NO:'case_code',CASE_REFERENCE:'case_code',CASE_REF:'case_code',FILE_REFERENCE:'case_code',FILE_REF:'case_code',
+  TRACK_NUMBER:'track_number',TRACKING_NUMBER:'track_number',BRELA_TRACK_NUMBER:'track_number',
+  CLIENT_PHONE:'client_phone',PHONE:'client_phone',TELEPHONE:'client_phone',MOBILE:'client_phone',PHONE_NO:'client_phone',PHONE_NUMBER:'client_phone',
+  COMPANY_PHONE:'client_phone',COMPANY_TELEPHONE:'client_phone',COMPANY_TEL:'client_phone',COMPANY_MOBILE:'client_phone',CONTACT_PHONE:'client_phone',
+  CLIENT_EMAIL:'client_email',EMAIL:'client_email',EMAIL_ADDRESS:'client_email',COMPANY_EMAIL:'client_email',COMPANY_EMAIL_ADDRESS:'client_email',
+  COMPANY_TYPE:'company_type',COMPANY_TYPE_DESCRIPTION:'company_type',
+  PRINCIPAL_ACTIVITIES:'principal_activities',CURRENCY:'currency',SHARE_CLASS:'share_class',
+  DIRECTOR_NAME:'director_1_name',FIRST_DIRECTOR:'director_1_name',DIRECTOR_1:'director_1_name',
+  SECRETARY_NAME:'secretary_name',COMPANY_SECRETARY:'secretary_name',COMPANY_SECRETARY_NAME:'secretary_name',
+  CHAIRMAN_NAME:'chairman_name',SIGNING_DIRECTOR_NAME:'signing_director_name',SIGNATORY_NAME:'signing_director_name',SIGNATORY:'signing_director_name'};
+ const labelWords=l=>String(l||'').toUpperCase().replace(/['’]S\b/g,'').replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').replace(/_OPT$/,'');
  const aliasKey=(label,known)=>{
   const u=labelWords(label),direct=LABEL_ALIASES[u]||LABEL_ALIASES[u.replace(/^THE_/,'')];
-  if(direct&&known.has(direct.toUpperCase()))return direct;
+  const ok=t=>!!t&&known.has(String(t).toUpperCase());
+  if(direct&&ok(direct))return direct;
   const has=w=>new RegExp('(^|_)'+w+'(_|$)').test(u);
-  if(has('CLIENT')&&has('NAME'))return 'client_name';if(has('COMPANY')&&has('NAME'))return 'company_name';
-  if(has('REGISTERED')&&has('OFFICE'))return 'registered_office';if(has('POSTAL')&&(has('ADDRESS')||has('BOX')))return 'postal_address';
-  if(has('BUSINESS')&&has('ACTIVITY'))return 'business_activity';if(has('SHARE')&&has('CAPITAL'))return 'share_capital';
-  if(has('NUMBER')&&has('SHARE'))return 'number_of_shares';if(has('INCORPORATION')&&has('DATE'))return 'date_of_incorporation';
-  if(has('INCORPORATION')&&has('NO'))return 'incorporation_no';
+  if(has('TIN')||has('VAT'))if(ok('tin'))return 'tin';
+  if(has('PHONE')||has('TEL')||has('TELEPHONE')||has('MOBILE'))if(ok('client_phone'))return 'client_phone';
+  if(has('EMAIL'))if(ok('client_email'))return 'client_email';
+  if(has('TRACK')||has('TRACKING'))if(ok('track_number'))return 'track_number';
+  if(has('CASE')&&(has('NO')||has('NUMBER')||has('CODE')||has('REF')||has('REFERENCE')||has('FILE')))if(ok('case_code'))return 'case_code';
+  if(has('POSTAL')||has('BOX')||has('P_O'))if(ok('postal_address'))return 'postal_address';
+  if(has('INCORPORATION')&&has('DATE')||has('DATE')&&has('REGISTRATION'))if(ok('date_of_incorporation'))return 'date_of_incorporation';
+  if(has('INCORPORATION')||has('CERTIFICATE')||has('REGISTRATION')&&has('NUMBER'))if(ok('incorporation_no'))return 'incorporation_no';
+  if(has('YEAR')&&has('END')||has('ACCOUNTING')||has('FINANCIAL')&&has('YEAR'))if(ok('financial_year_end'))return 'financial_year_end';
+  if(has('SIGNING')&&has('DIRECTOR')||has('SIGNATORY'))if(ok('signing_director_name'))return 'signing_director_name';
+  if(has('DIRECTOR')&&has('NAME'))if(ok('director_1_name'))return 'director_1_name';
+  if(has('SECRETARY')&&has('NAME'))if(ok('secretary_name'))return 'secretary_name';
+  if(has('CHAIRMAN')&&has('NAME'))if(ok('chairman_name'))return 'chairman_name';
+  if(has('ADDRESS')||has('OFFICE')||has('LOCATION')||has('PHYSICAL'))if(ok('registered_office'))return 'registered_office';
+  if(has('ACTIVITY')||has('ACTIVITIES')||has('NATURE')&&has('BUSINESS')||has('SELLS')||has('DOES'))if(ok('business_activity'))return 'business_activity';
+  if(has('CAPITAL'))if(ok('share_capital'))return 'share_capital';
+  if(has('SHARE')&&(has('VALUE')||has('NOMINAL')))if(ok('share_value'))return 'share_value';
+  if(has('NUMBER')&&has('SHARE')||has('TOTAL')&&has('SHARE')||has('SHARES')&&has('ISSUED'))if(ok('number_of_shares'))return 'number_of_shares';
+  if(has('OBJECT'))if(ok('objects'))return 'objects';
+  if(has('CLIENT')&&has('NAME')||has('CUSTOMER')&&has('NAME'))if(ok('client_name'))return 'client_name';
+  if(has('CLIENT')||has('CUSTOMER'))if(ok('client_name'))return 'client_name';
+  if(has('COMPANY')&&has('NAME'))if(ok('company_name'))return 'company_name';
+  if(has('COMPANY'))if(ok('company_name'))return 'company_name';
   return null};
  const wizardFieldsFor=(sc,known)=>{
   const fields=[],out=[];
@@ -235,7 +272,7 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   if(await one('SELECT 1 FROM templates WHERE lower(name)=lower($1)',[name]))fail(409,'A template with this name already exists. Choose another name.');
   let sc,raw;try{sc=await E.docxScan(req.file.buffer);raw=(await require('mammoth').extractRawText({buffer:req.file.buffer})).value}catch{fail(400,'This Word file could not be read. Re-save it in Word and try again.')}
   if(!sc.labels.length)fail(400,'No yellow [LABELS] were found. In Word, type each detail that changes in capitals inside square brackets, for example [CLIENT NAME], select it and apply the yellow highlight. Then upload the file again.');
-  const known=await knownKeys(),l2k=Object.fromEntries(sc.labels.map(l=>[l.label,l.key])),body=E.docxTextToBody(raw,l2k);
+  const known=await knownKeys(b.case_id),l2k=Object.fromEntries(sc.labels.map(l=>[l.label,l.key])),body=E.docxTextToBody(raw,l2k);
   const match=clean(b.match)||name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(w=>w.length>2).join(', '),kw=(/^[tf]0\d[ab]?\s/i.test(match)?'x ':'')+match.replace(/,/g,' ');
   const t=await one(`INSERT INTO templates(name,kind,description,ai_notes,keywords,docx_name,docx_data,docx_defaults,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,'{}'::jsonb,$8) RETURNING id`,[name,b.kind==='FORM'?'FORM':'DOCUMENT',clean(b.description).slice(0,400)||'Your own Word file: yellow [LABELS] are filled from the Company and the wizard',null,kw.slice(0,300),fname.slice(0,200),req.file.buffer,req.user.id]);
   await q('INSERT INTO template_versions(template_id,version,body,note,source,created_by) VALUES($1,1,$2,$3,$4,$5)',[t.id,body||name,'Made from an uploaded Word file','manual',req.user.id]);
@@ -310,16 +347,21 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
  // lives only in the case gets its own wizard question. When nothing is yellow the AI is not called at all. The review is kept on the
  // template (templates.ai_review) so a person can see what was fixed and what still needs a human.
  const reviewOf=(rev,extra)=>({at:new Date().toISOString(),...rev,...(extra||{})});
- const learnLabels=async(req,{t,own,fixedKeys,mapped}) => {
+ const learnLabels=async(req,{t,own,fixedKeys,mapped,askAlso}) => {
   // returns {asked:[...]}: what was written back into the template and its wizard
   const out={asked:[]};if(!t||!t.id||!own)return out;
   const row=await one('SELECT label_map FROM templates WHERE id=$1',[t.id]),map={...((row&&row.label_map)||{})};let changed=false;
   for(const [k,src] of Object.entries(mapped||{}))if(map[k]!==src){map[k]=src;changed=true}
   if(changed)await q('UPDATE templates SET label_map=$2::jsonb WHERE id=$1',[t.id,JSON.stringify(map)]);
   const wid=await wizardOfTemplateId(t.id);
-  if(wid&&fixedKeys.length){const w=await one('SELECT fields FROM wizards WHERE id=$1',[wid]),have=new Set(((w&&w.fields)||[]).map(f=>String(f.key).toLowerCase())),add=[];
-   for(const k of fixedKeys){const lk=k.toLowerCase();if(have.has(lk)||k.length>58||/_OPT$/.test(k))continue;
-    add.push({key:lk,label:sentence(E.labelFromKey(k)),type:guessType(E.labelFromKey(k).toUpperCase()),group:'Details',maps_to:lk});out.asked.push(k)}
+  // keys that live in numbered people/table slots are filled from the Company or the row wizard, not one question each
+  const SLOT=/^(NEW_DIRECTOR|OTHER_MEMBER|DIRECTOR|MEMBER|ATTENDEE|ALLOTTEE|RESIGNING|SUBSCRIBER|SHAREHOLDER|BENEFICIAL_OWNER|BO|OWNER|PERSON)_?\d+_/,ROWS=/^(OWNER|PRODUCT|RAW|INVEST|TRANSFER)_?\d+_/;
+  if(wid){const w=await one('SELECT fields FROM wizards WHERE id=$1',[wid]),have=new Set(((w&&w.fields)||[]).map(f=>String(f.key).toLowerCase())),add=[],seen=new Set();
+   const addKey=(k,ask)=>{const lk=String(k||'').toLowerCase();if(!lk||!/^[a-z][a-z0-9_]*$/.test(lk)||lk.length>58||have.has(lk)||seen.has(lk)||/_OPT$/.test(lk)||SLOT.test(lk.toUpperCase())||ROWS.test(lk.toUpperCase()))return;
+    seen.add(lk);add.push({key:lk,label:sentence(E.labelFromKey(lk)),type:guessType(E.labelFromKey(lk).toUpperCase()),group:'Details',maps_to:lk});if(ask)out.asked.push(k)};
+   for(const k of (fixedKeys||[]))addKey(k,true);
+   // what neither the company nor the case held last time also gets a question, so it can be answered next time instead of staying yellow for ever
+   for(const k of (askAlso||[]))addKey(k,false);
    if(add.length)await q('UPDATE wizards SET fields=$2::jsonb,updated_at=now() WHERE id=$1',[wid,JSON.stringify([...(w.fields||[]),...add])])}
   return out};
  const superviseDocx=async(req,{caseId,t,own,values,ctx,docName,first,fillOpts,learn=true})=>{
@@ -329,7 +371,7 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   const lower={};for(const [k,v] of Object.entries((ctx&&ctx.values)||{})){const x=String(v??'').trim();if(x)lower[String(k).toLowerCase()]=x}
   let keys=cur.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
   // 1. a label that means a detail the app already holds under another name
-  if(keys.length){try{const known=await knownKeys(),mp=await mapWizardFields(req,keys.map(k=>({key:k.toLowerCase(),label:E.labelFromKey(k)})),known);
+  if(keys.length){try{const known=await knownKeys(caseId),mp=await mapWizardFields(req,keys.map(k=>({key:k.toLowerCase(),label:E.labelFromKey(k)})),known);
    for(const f of mp){const src=String(f.maps_to||'').toLowerCase(),K=keys.find(k=>k.toLowerCase()===f.key);if(K&&src&&src!==f.key&&lower[src]!==undefined){vals[K]=lower[src];rev.mapped[K]=src}}}catch{}}
   // 2. what is left: look it up in the whole case (the same material as "Ask about this case")
   const left=keys.filter(k=>vals[k]===undefined);
@@ -337,8 +379,9 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   if(Object.keys(rev.mapped).length||rev.fixed.length){try{cur=await E.docxFill(t.docx_data,vals,fillOpts||{})}catch{}}
   // 3. the check: whatever is still yellow now is for a person
   rev.remaining=cur.missing.map(k=>E.labelFromKey(String(k).replace(/^\?/,'')));
-  // 4. fix the template, so the next document does not need this
-  if(learn){const l=await learnLabels(req,{t,own,fixedKeys:rev.fixed,mapped:rev.mapped});rev.asked=l.asked}
+  // 4. fix the template, so the next document does not need this. A label that is still yellow gets a question too,
+  //    so a person can answer it next time instead of meeting the same yellow mark for ever.
+  if(learn){const leftKeys=cur.missing.filter(k=>!/^\?/.test(String(k)));const l=await learnLabels(req,{t,own,fixedKeys:rev.fixed,mapped:rev.mapped,askAlso:leftKeys});rev.asked=l.asked}
   const review=reviewOf(rev,{case_id:caseId||null,clean:!cur.missing.length});
   if(t&&t.id)await q('UPDATE templates SET ai_review=$2::jsonb WHERE id=$1',[t.id,JSON.stringify(review)]);
   return{r:cur,values:vals,review}};

@@ -193,7 +193,7 @@ const clauseOf=t=>{const x=String(t||'').replace(/\s+/g,' ').trim();return CLAUS
 // [LABEL IN CAPITALS] (", IF ANY" = optional) -> the field name used by the app, or null when it is not a label
 const userClauseKey=t=>'U'+require('crypto').createHash('sha1').update(String(t).replace(/\s+/g,' ').trim().toLowerCase()).digest('hex').slice(0,8).toUpperCase();
 // Tolerant: "[Company Name]", "[CLIENT-NAME]", "[TIN NO.]", "[SHARE CAPITAL (TZS)]" and "[COMPANY'S NAME]" are all labels, whatever the capitals or punctuation.
-const labelKey=lab=>{const t=String(lab||'').replace(/\s+/g,' ').trim(),o=/,\s*IF ANY$/i.test(t),b=t.replace(/,\s*IF ANY$/i,'').trim().toUpperCase().replace(/['’`]/g,'').replace(/[^A-Z0-9]+/g,' ').trim();return /^[A-Z][A-Z0-9 ]*$/.test(b)?b.replace(/ /g,'_')+(o?'_OPT':''):null};
+const labelKey=lab=>{const t=String(lab||'').replace(/\s+/g,' ').trim(),o=/,\s*IF ANY$/i.test(t),b=t.replace(/,\s*IF ANY$/i,'').trim().replace(/['’]s\b/gi,'').toUpperCase().replace(/['’`]/g,'').replace(/[^A-Z0-9]+/g,' ').trim();return /^[A-Z][A-Z0-9 ]*$/.test(b)?b.replace(/ /g,'_')+(o?'_OPT':''):null};
 // Word often splits one highlighted "[LABEL]" into several runs (spell-check, a change of font). Join consecutive highlighted runs when together they make a label.
 function joinLabelRuns(doc){
  const rt=r=>Array.from(r.getElementsByTagNameNS(W_NS,'t')).map(t=>t.textContent).join('');

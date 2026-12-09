@@ -188,6 +188,23 @@ Directors:
  ok('filling a template still works without the AI',(await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'fill'})).j.mode==='fill');
  await call('PUT','/ai/settings',{clear_key:true});
  ok('no key: AI generation and smart fill explain what to do; learning falls back to automatic mode',(await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'ai'})).s===400&&(await call('POST',`/cases/${c.id}/ai/extract`,{text:'some long enough client message text'})).s===400&&(await call('POST',`/cases/${c.id}/ai/learn`,{text:finalText,template_id:t1})).j.ai_used===false);
+ // ================= the everyday label wordings fill from the Company and the case without the AI
+ {const JZ=require('jszip'),NS='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const run=(t,h)=>`<w:r>${h?'<w:rPr><w:highlight w:val="yellow"/></w:rPr>':''}<w:t xml:space="preserve">${t}</w:t></w:r>`,para=(...r)=>`<w:p>${r.join('')}</w:p>`;
+  const mk=async body=>{const z=new JZ();z.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+   z.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+   z.file('word/document.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${NS}"><w:body>${body}</w:body></w:document>`);return z.generateAsync({type:'nodebuffer'})};
+  const upDoc=async(buf,name)=>{const f=new FormData();f.append('file',new Blob([buf]),name+'.docx');f.append('name',name);const r=await fetch(B+'/templates/from-word',{method:'POST',headers:{cookie:ck},body:f});return{s:r.status,j:await r.json()}};
+  const code=(await call('GET','/cases/'+c.id)).j.case.code;
+  await call('PATCH',`/cases/${c.id}/data`,{set:{registered_office:'Plot 9, Kijitonyama, Dar es Salaam',tin:'123-456-789'}});
+  const nat=await upDoc(await mk(para(run('Client: '),run("[CLIENT'S NAME]",1))+para(run('Company: '),run('[COMPANY NAME]',1))+para(run('Address: '),run('[COMPANY ADDRESS]',1))+para(run('Phone: '),run('[COMPANY PHONE]',1))+para(run('Email: '),run('[COMPANY EMAIL]',1))+para(run('Case: '),run('[CASE NUMBER]',1))+para(run('TIN: '),run('[TIN NO.]',1))),'Everyday labels letter');
+  const ng=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:nat.j.id,force_ai:true});
+  const nbuf=Buffer.from(await (await fetch(B+'/files/'+ng.j.file.id,{headers:{cookie:ck}})).arrayBuffer()),ntxt=(await mammoth.extractRawText({buffer:nbuf})).value;
+  ok("everyday wordings (client's name, company address/phone/email, case no, TIN) fill from the company and the case without the AI",ng.s===200&&!ng.j.missing.length&&/Kilimo Fresh Ltd/.test(ntxt)&&/Plot 9, Kijitonyama/.test(ntxt)&&/0712 345 678/.test(ntxt)&&/info@kilimo\.co/.test(ntxt)&&ntxt.includes(code)&&/123-456-789/.test(ntxt),[ng.j.missing,ntxt]);
+  // a detail neither the company nor the case holds is asked next time instead of staying yellow for ever
+  const cur1=await upDoc(await mk(para(run('Currency: '),run('[CURRENCY]',1))+para(run('Passport: '),run('[DIRECTOR PASSPORT NO]',1))),'Missing details letter');
+  const mg=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:cur1.j.id,force_ai:true}),wkeys=(await call('GET',`/cases/${c.id}/scenarios/${cur1.j.wizard}`)).j.def.fields.map(f=>f.key);
+  ok('a detail that is nowhere stays yellow but gets a wizard question, so it can be answered next time',mg.s===200&&mg.j.missing.includes('CURRENCY')&&mg.j.missing.includes('DIRECTOR_PASSPORT_NO')&&wkeys.includes('currency')&&wkeys.includes('director_passport_no'),[mg.j.missing,wkeys]);}
  // ================= Word / PDF view of a template
  await as('boss@test.co',AP);
  {const raw=async(m,u,b,h)=>{const r=await fetch(B+u,{method:m,headers:{cookie:ck,...(h||{})},body:b});return {s:r.status,buf:Buffer.from(await r.arrayBuffer()),h:r.headers}};
