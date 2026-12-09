@@ -110,6 +110,9 @@ CREATE INDEX IF NOT EXISTS idx_ai_runs_time ON ai_runs(created_at);
 ALTER TABLE templates ADD COLUMN IF NOT EXISTS docx_name TEXT;
 ALTER TABLE templates ADD COLUMN IF NOT EXISTS docx_data BYTEA;
 ALTER TABLE templates ADD COLUMN IF NOT EXISTS docx_defaults JSONB NOT NULL DEFAULT '{}';
+-- AI supervisor: what the AI learned about this Word template (label -> company detail) and its last review
+ALTER TABLE templates ADD COLUMN IF NOT EXISTS label_map JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE templates ADD COLUMN IF NOT EXISTS ai_review JSONB;
 ALTER TABLE case_types ADD COLUMN IF NOT EXISTS options JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS options JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE case_docs ADD COLUMN IF NOT EXISTS grp TEXT;
