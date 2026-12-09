@@ -80,6 +80,8 @@ order: 21
 
 **Why is a detail still yellow in the Word file?** Only details the app cannot know are left yellow: dates, amounts, or a person's occupation or nationality that is not on the Company tab. [Template is not filling](help:help/template-not-filling).
 
+**Will the AI fix a template that keeps coming out yellow?** Yes. When a generated document still has yellow marks, the AI fills them from the case and then teaches the template, so the next one is clean. You can also name a case when you upload a Word file, so this happens before anyone uses it ([AI review](help:documents/ai-review)).
+
 ## Doc Studio and files
 
 **How do I turn photos into a PDF?** [Photos to PDF](help:studio/photos-to-pdf).

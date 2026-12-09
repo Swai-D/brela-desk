@@ -105,8 +105,8 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   res.json(await withWizard(await q(`${TLIST} WHERE ($1='' OR t.name ILIKE '%'||$1||'%' OR t.keywords ILIKE '%'||$1||'%') ORDER BY t.name`,[qs])))}));
  app.get('/api/templates/:id',wrap(async(req,res)=>{
   const t=await one(`${TLIST} WHERE t.id=$1`,[+req.params.id]);if(!t)fail(404,'Template not found');
-  const extra=await one('SELECT ai_notes FROM templates WHERE id=$1',[t.id]),body=await bodyOf(t),versions=await q('SELECT v.version,v.note,v.source,v.created_at,u.name AS by FROM template_versions v LEFT JOIN users u ON u.id=v.created_by WHERE v.template_id=$1 ORDER BY v.version DESC',[t.id]);
-  res.json({...t,ai_notes:extra.ai_notes||'',body,fields:E.fields(body),versions})}));
+  const extra=await one('SELECT ai_notes,ai_review,label_map FROM templates WHERE id=$1',[t.id]),body=await bodyOf(t),versions=await q('SELECT v.version,v.note,v.source,v.created_at,u.name AS by FROM template_versions v LEFT JOIN users u ON u.id=v.created_by WHERE v.template_id=$1 ORDER BY v.version DESC',[t.id]);
+  res.json({...t,ai_notes:extra.ai_notes||'',ai_review:extra.ai_review||null,label_map:extra.label_map||{},body,fields:E.fields(body),versions})}));
  app.post('/api/templates',need('templates.edit'),wrap(async(req,res)=>{
   const b=req.body||{},name=clean(b.name),body=String(b.body||'');if(!name)fail(400,'Give the template a name');if(!body.trim())fail(400,'The template text is empty');if(body.length>200000)fail(400,'The template is too long');
   const t=await one(`INSERT INTO templates(name,kind,description,ai_notes,case_type_id,keywords,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[name,kindOf(b.kind),clean(b.description)||null,clean(b.ai_notes)||null,+b.case_type_id||null,clean(b.keywords)||null,req.user.id]);
@@ -180,7 +180,9 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    try{const sc=await E.docxScan(req.file.buffer),wid=await wizardOfTemplateId(t.id),row=wid&&await one('SELECT fields FROM wizards WHERE id=$1',[wid]);
     if(row){const known=await knownKeys(),have=new Set((row.fields||[]).map(f=>f.key)),nf=wizardFieldsFor(sc,known).fields.filter(f=>!have.has(f.key)),mapped=await mapWizardFields(req,nf,known);
      if(mapped.length){await q('UPDATE wizards SET fields=$2::jsonb,updated_at=now() WHERE id=$1',[wid,JSON.stringify([...(row.fields||[]),...mapped])]);added=mapped.length}}}catch{}}
-  await audit(req,'template.docx',`${t.name}: Word form replaced (${name})`);res.json({ok:1,version,body,questions_added:added})}));
+  await audit(req,'template.docx',`${t.name}: Word form replaced (${name})`);
+  const review=await trialSupervise(req,t.id,(req.body||{}).case_id);
+  res.json({ok:1,version,body,questions_added:added,review})}));
 
  // ---------- your own Word file as a template: the [LABELS] you highlighted yellow are filled from the Company, the rest become wizard questions
  const guessType=l=>/\b(DATE|DAY)\b/.test(l)?'date':/\bTIME\b/.test(l)?'time':/\b(AMOUNT|FEE|PRICE|COST|SALARY|RENT|PAYMENT|TOTAL|BALANCE|CAPITAL)\b/.test(l)?'money':/\b(NUMBER OF|QUANTITY|QTY|COUNT)\b/.test(l)?'number':/\b(SCOPE|DESCRIPTION|PURPOSE|DETAILS|REASON|NOTES?|TERMS|ADDRESS)\b/.test(l)?'longtext':'text';
@@ -245,7 +247,8 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   const pos=(await one('SELECT coalesce(max(position),0)+1 AS n FROM wizards')).n;
   await q('INSERT INTO wizards(id,title,description,icon,match,fields,docs,rules,checks,position,active) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11)',[wid,w.title,w.description,w.icon,w.match,JSON.stringify(w.fields),JSON.stringify(w.docs),JSON.stringify(w.rules),JSON.stringify(w.checks),pos,true]);
   await audit(req,'template.fromword',`${name}: ${sc.labels.length} label(s), ${fields.length} question(s)`);
-  res.json({id:t.id,name,wizard:wid,fields:out,clauses:sc.clauses.map(c=>c.text),asked:fields.length})}));
+  const review=await trialSupervise(req,t.id,b.case_id);
+  res.json({id:t.id,name,wizard:wid,fields:out,clauses:sc.clauses.map(c=>c.text),asked:fields.length,review})}));
 
  // ---------- AI helpers
  async function guard(req,kind){
@@ -301,6 +304,56 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
    for(const [k,v] of Object.entries(vals)){const key=byLower[String(k).toLowerCase()];if(key&&clean(v))out[key]=clean(v)}
   }catch{}
   return out};
+ // ---- AI supervisor for Word templates. A document is filled by the app first. Only when yellow marks are left does the AI step in:
+ // it places what it can from the company and the whole case, fills the document again, and then fixes the TEMPLATE so the next one
+ // comes out clean without it: a label that means a detail the app already holds is remembered (templates.label_map), and a detail that
+ // lives only in the case gets its own wizard question. When nothing is yellow the AI is not called at all. The review is kept on the
+ // template (templates.ai_review) so a person can see what was fixed and what still needs a human.
+ const reviewOf=(rev,extra)=>({at:new Date().toISOString(),...rev,...(extra||{})});
+ const learnLabels=async(req,{t,own,fixedKeys,mapped}) => {
+  // returns {asked:[...]}: what was written back into the template and its wizard
+  const out={asked:[]};if(!t||!t.id||!own)return out;
+  const row=await one('SELECT label_map FROM templates WHERE id=$1',[t.id]),map={...((row&&row.label_map)||{})};let changed=false;
+  for(const [k,src] of Object.entries(mapped||{}))if(map[k]!==src){map[k]=src;changed=true}
+  if(changed)await q('UPDATE templates SET label_map=$2::jsonb WHERE id=$1',[t.id,JSON.stringify(map)]);
+  const wid=await wizardOfTemplateId(t.id);
+  if(wid&&fixedKeys.length){const w=await one('SELECT fields FROM wizards WHERE id=$1',[wid]),have=new Set(((w&&w.fields)||[]).map(f=>String(f.key).toLowerCase())),add=[];
+   for(const k of fixedKeys){const lk=k.toLowerCase();if(have.has(lk)||k.length>58||/_OPT$/.test(k))continue;
+    add.push({key:lk,label:sentence(E.labelFromKey(k)),type:guessType(E.labelFromKey(k).toUpperCase()),group:'Details',maps_to:lk});out.asked.push(k)}
+   if(add.length)await q('UPDATE wizards SET fields=$2::jsonb,updated_at=now() WHERE id=$1',[wid,JSON.stringify([...(w.fields||[]),...add])])}
+  return out};
+ const superviseDocx=async(req,{caseId,t,own,values,ctx,docName,first,fillOpts,learn=true})=>{
+  let cur=first,vals={...values};
+  if(!cur.missing.length)return{r:cur,values:vals,review:null};// nothing is yellow: the AI stays out of it
+  const rev={fixed:[],mapped:{},asked:[],remaining:[],used_ai:false};
+  const lower={};for(const [k,v] of Object.entries((ctx&&ctx.values)||{})){const x=String(v??'').trim();if(x)lower[String(k).toLowerCase()]=x}
+  let keys=cur.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
+  // 1. a label that means a detail the app already holds under another name
+  if(keys.length){try{const known=await knownKeys(),mp=await mapWizardFields(req,keys.map(k=>({key:k.toLowerCase(),label:E.labelFromKey(k)})),known);
+   for(const f of mp){const src=String(f.maps_to||'').toLowerCase(),K=keys.find(k=>k.toLowerCase()===f.key);if(K&&src&&src!==f.key&&lower[src]!==undefined){vals[K]=lower[src];rev.mapped[K]=src}}}catch{}}
+  // 2. what is left: look it up in the whole case (the same material as "Ask about this case")
+  const left=keys.filter(k=>vals[k]===undefined);
+  if(left.length){const extra=await fillGapsFromAI(req,{caseId,keys:left,docName,template:t,ctx});rev.used_ai=true;for(const [k,v] of Object.entries(extra)){vals[k]=v;rev.fixed.push(k)}}
+  if(Object.keys(rev.mapped).length||rev.fixed.length){try{cur=await E.docxFill(t.docx_data,vals,fillOpts||{})}catch{}}
+  // 3. the check: whatever is still yellow now is for a person
+  rev.remaining=cur.missing.map(k=>E.labelFromKey(String(k).replace(/^\?/,'')));
+  // 4. fix the template, so the next document does not need this
+  if(learn){const l=await learnLabels(req,{t,own,fixedKeys:rev.fixed,mapped:rev.mapped});rev.asked=l.asked}
+  const review=reviewOf(rev,{case_id:caseId||null,clean:!cur.missing.length});
+  if(t&&t.id)await q('UPDATE templates SET ai_review=$2::jsonb WHERE id=$1',[t.id,JSON.stringify(review)]);
+  return{r:cur,values:vals,review}};
+ // On upload or replacement of a Word template, a case may be named: the template is filled once with that case's data as a test, so the AI
+ // can fix what is yellow and teach the template before anyone uses it. No file is saved. Questions the wizard already asks are left alone.
+ const trialSupervise=async(req,tid,caseRef)=>{
+  const ref=String(caseRef||'').trim();if(!ref)return null;
+  const cr=/^\d+$/.test(ref)?{id:+ref}:await one('SELECT id FROM cases WHERE lower(code)=lower($1)',[ref]);if(!cr)return null;const caseId=cr.id;
+  try{const t=await one('SELECT * FROM templates WHERE id=$1 AND docx_data IS NOT NULL',[tid]);if(!t)return null;
+   const x=await contextFor(+caseId,{articles:true}),own=!tidOfTemplate(t),values=E.withLearned({...(t.docx_defaults||{}),...E.packageValues(x.ctx)},t.label_map);
+   const wid=await wizardOfTemplateId(t.id),w=wid&&await one('SELECT fields FROM wizards WHERE id=$1',[wid]),asked=new Set(((w&&w.fields)||[]).map(f=>String(f.key).toLowerCase()));
+   const r=await E.docxFill(t.docx_data,values,{custom:own}),first={...r,missing:r.missing.filter(k=>!asked.has(String(k).toLowerCase()))};
+   const sv=await superviseDocx(req,{caseId:+caseId,t,own,values,ctx:x.ctx,docName:t.name,first,fillOpts:{custom:own}});
+   return sv.review||reviewOf({fixed:[],mapped:{},asked:[],remaining:[],used_ai:false},{case_id:+caseId,clean:true})}
+  catch{return null}};
  const templatize=async(req,{kind,caseId,templateId,user,text})=>{try{const out=await run(req,{kind,mode:'ai',caseId,templateId,user,maxTokens:Math.min(16000,Math.max(2000,Math.ceil(text.length/2)))});return out.text.length>=text.length*0.6&&/\{\{[a-z#]/.test(out.text)?out.text:null}catch{return null}};
 
 
@@ -470,17 +523,14 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
     const j=made[0];return res.json({file:{...j.file,pdf:j.pdf||null},files:made.map(m=>({...m.file,pdf:m.pdf||null,title:m.title})),missing:j.missing||[],clauses:0,filled:j.filled,people:r.people,rest:j.missing||[],wizard:s.id})}}
   const wid=pkg?(WIZ_OF[pkg]||'directors'):await wizardOfTemplateId(t.id);
   if(!force&&wid){const w=await getWizard(wid,true);needWizard(`This ${pkg?'form':'template'} is made by the "${w?w.title:wid}" wizard. Open Prepare documents on the case, answer its questions, and press Prepare.`,{wizard:wid,wizard_title:w?w.title:wid,reason:'wizard'})}
-  const values={...(t.docx_defaults||{}),...E.packageValues(x.ctx)};
+  const values=E.withLearned({...(t.docx_defaults||{}),...E.packageValues(x.ctx)},t.label_map);
   let r;try{r=await E.docxFill(t.docx_data,values,{custom:own})}catch(e){fail(400,'Could not fill this Word template: '+e.message)}
-  // anything still yellow is looked up in the whole case material (case details, company details, documents, history)
-  if(r.missing.length){const keys=r.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
-   if(keys.length){const extra=await fillGapsFromAI(req,{caseId:id,keys,docName:(item&&item.name)||t.name,template:t,ctx:x.ctx});
-    if(Object.keys(extra).length){const merged={...values};for(const [k,v] of Object.entries(extra))merged[k]=v;
-     try{r=await E.docxFill(t.docx_data,merged,{custom:own})}catch{}}}}
+  // anything still yellow: the AI supervisor looks it up in the whole case, fills it, then fixes the template so the next one is clean
+  const sv=await superviseDocx(req,{caseId:id,t,own,values,ctx:x.ctx,docName:(item&&item.name)||t.name,first:r,fillOpts:{custom:own}});r=sv.r;
   const name=(item?item.name:t.name).replace(/[\\/:*?"<>|]+/g,' ').trim()||'Document';
   const f=await saveDocx(req,x,t,r,name,item);
   const needs=E.personNeeds(r.missing,x.ctx);
-  res.json({file:f,missing:r.missing,clauses:r.clauses,filled:r.filled,people:needs.people,rest:needs.rest})}));
+  res.json({file:f,missing:r.missing,clauses:r.clauses,filled:r.filled,people:needs.people,rest:needs.rest,review:sv.review})}));
 
 
  // ---------- document wizards: stored in the database so a Manager can change the questions, documents, formulas and checks (Settings -> Document wizards)
@@ -548,16 +598,13 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
  const runScenario=async(req,caseId,s,answers,generate,only)=>{
   const base=await contextFor(caseId,{scn:s,answers}),cv=SC.companyView(base.ctx),jobs=s.jobs(answers,cv).filter(j=>!only||j.tid===only||(j.template_id&&String(j.template_id)===String(only))),warnings=s.warn(answers,cv),out=[];
   for(const j of jobs){
-   const t=j.template_id?await one('SELECT id,name,docx_data,docx_defaults FROM templates WHERE id=$1 AND docx_data IS NOT NULL',[j.template_id]):await tplFor(j.tid),row={tid:j.tid||'',name:j.name,who:j.who||'',title:j.who?`${j.name}: ${SC.tc(j.who)}`:j.name};
+   const t=j.template_id?await one('SELECT id,name,docx_data,docx_defaults,label_map FROM templates WHERE id=$1 AND docx_data IS NOT NULL',[j.template_id]):await tplFor(j.tid),row={tid:j.tid||'',name:j.name,who:j.who||'',title:j.who?`${j.name}: ${SC.tc(j.who)}`:j.name};
    if(!t){out.push({...row,error:'The official Word templates are not imported yet (open Templates and press Import).'});continue}
-   const x=await contextFor(caseId,{scn:s,answers,over:j.over}),values={...(t.docx_defaults||{}),...E.packageValues(x.ctx,{kind:/^T/.test(j.tid||'')?'resolution':''})};
+   const x=await contextFor(caseId,{scn:s,answers,over:j.over}),values=E.withLearned({...(t.docx_defaults||{}),...E.packageValues(x.ctx,{kind:/^T/.test(j.tid||'')?'resolution':''})},t.label_map);
    for(const k of x.blanks)if(values[k]===undefined||values[k]===null)values[k]='';
    let r;try{r=await E.docxFill(t.docx_data,values,{custom:!!j.template_id})}catch(e){out.push({...row,error:'Could not fill this template: '+e.message});continue}
-   // when a document is really generated, look up the remaining yellow labels in the whole case material
-   if(generate&&r.missing.length){const keys=r.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
-    if(keys.length){const extra=await fillGapsFromAI(req,{caseId,keys,docName:row.title,template:t,ctx:x.ctx});
-     if(Object.keys(extra).length){const merged={...values};for(const [k,v] of Object.entries(extra))merged[k]=v;
-      try{r=await E.docxFill(t.docx_data,merged,{custom:!!j.template_id})}catch{}}}}
+   // when a document is really generated and yellow marks are left, the AI supervisor fills them, then fixes the template (own Word files) for next time
+   if(generate&&r.missing.length){const sv=await superviseDocx(req,{caseId,t,own:!!j.template_id,values,ctx:x.ctx,docName:row.title,first:r,fillOpts:{custom:!!j.template_id}});r=sv.r;row.review=sv.review}
    row.missing=r.missing.filter(m=>!/^\?/.test(m)).map(m=>E.labelFromKey(m));row.filled=r.filled;
    if(generate){
     const fn=row.title.replace(/[\\/:*?"<>|]+/g,' ').trim(),item=FORMKEY[j.tid]?await one(`SELECT id,name FROM case_docs WHERE case_id=$1 AND name ILIKE $2 ORDER BY done,id LIMIT 1`,[caseId,'%'+FORMKEY[j.tid]+'%']):null;

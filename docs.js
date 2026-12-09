@@ -287,6 +287,14 @@ async function docxToPdf(buf){
  catch(e){if(e&&e.code==='ENOENT')pdfUnavailable=true;return null}
  finally{fs.promises.rm(dir,{recursive:true,force:true}).catch(()=>{})}}
 
+// What the AI supervisor learned about a Word template: a label (WHAT THE COMPANY SELLS) that means a detail the app already holds (business_activity).
+// Used before filling, so the next document comes out without the AI having to look again. A value that is already there is never overwritten.
+function withLearned(values,map){
+ const v={...values};
+ for(const [k,src] of Object.entries(map&&typeof map==='object'?map:{})){const K=String(k).toUpperCase(),S=String(src||'').toUpperCase();
+  if((v[K]===undefined||v[K]===null)&&S&&String(v[S]??'').trim()!=='')v[K]=v[S]}
+ return v}
+
 // Map the app context (client, case data, people) to the UPPER_SNAKE values a package template needs.
 const MON={january:1,february:2,march:3,april:4,may:5,june:6,july:7,august:8,september:9,october:10,november:11,december:12};
 const dmy=t=>{const s=String(t||'').trim();let m;if(m=s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/)){const mo=MON[m[2].toLowerCase()];if(mo)return `${String(+m[1]).padStart(2,'0')}/${String(mo).padStart(2,'0')}/${m[3]}`}if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/))return `${m[3]}/${m[2]}/${m[1]}`;return s};
@@ -382,4 +390,4 @@ async function extractText(buf,name='',mime='',max=60000){
  if(text.length<20){const e=new Error('No readable text found in this file (scanned documents are not supported yet: paste the text instead).');e.status=400;throw e}
  return text.slice(0,max)}
 
-module.exports={fields,render,gaps,applyGaps,reverse,buildContext,withhold,suggestScore,textToDocx,extractText,personScope,SENSITIVE_KEY,ROLE_LISTS,natName,mergePeople,personNeeds,labelFromKey,docxFill,docxScan,labelKey,docxToPdf,docxTargets,packageValues,docxTextToBody};
+module.exports={fields,render,gaps,applyGaps,reverse,buildContext,withhold,suggestScore,textToDocx,extractText,personScope,SENSITIVE_KEY,ROLE_LISTS,natName,mergePeople,personNeeds,labelFromKey,docxFill,docxScan,labelKey,withLearned,docxToPdf,docxTargets,packageValues,docxTextToBody};

@@ -147,7 +147,40 @@ Directors:
   ok('a Word template with a wizard still asks its questions first',blocked.s===409&&blocked.j.wizard===fr2.j.wizard,blocked.j);
   const forced=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:fr2.j.id,force_ai:true});
   const fb=Buffer.from(await (await fetch(B+'/files/'+forced.j.file.id,{headers:{cookie:ck}})).arrayBuffer()),ft=(await mammoth.extractRawText({buffer:fb})).value;
-  ok('"Use the AI" skips the wizard and fills the original Word file, finding the remaining details in the case',forced.s===200&&!forced.j.missing.length&&/KILIMO FRESH LIMITED/i.test(ft)&&/1,200,000/.test(ft),[forced.j.missing,ft]);}
+  ok('"Use the AI" skips the wizard and fills the original Word file, finding the remaining details in the case',forced.s===200&&!forced.j.missing.length&&/KILIMO FRESH LIMITED/i.test(ft)&&/1,200,000/.test(ft),[forced.j.missing,ft]);
+  // ---- the AI supervisor: it fixes the yellow marks, then fixes the TEMPLATE, then stands back
+  const getTpl=async id=>(await call('GET','/templates/'+id)).j;
+  const dl=async f=>(await mammoth.extractRawText({buffer:Buffer.from(await (await fetch(B+'/files/'+f.id,{headers:{cookie:ck}})).arrayBuffer())})).value;
+  const supDoc=await mk(para(run('Company: '),run('[COMPANY NAME]',1))+para(run('Sells: '),run('[WHAT THE COMPANY SELLS]',1))+para(run('Fee TZS '),run('[ENGAGEMENT FEE]',1)));
+  const su=await upDoc(supDoc,'Supervised letter');
+  // make the wizard forget its two questions, as when a template was replaced and its wording changed
+  await as('boss@test.co',AP);{const w=(await call('GET','/wizards')).j.items.find(i=>i.id===su.j.wizard);await call('PUT','/wizards/'+su.j.wizard,{...w,fields:(w.fields||[]).filter(f=>!['what_the_company_sells','engagement_fee'].includes(f.key))})}
+  await as('sia@test.co',UP);
+  const s1=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:su.j.id,force_ai:true}),s1t=await dl(s1.j.file);
+  ok('supervisor: yellow marks left by the app are filled by the AI before the document comes out',s1.s===200&&!s1.j.missing.length&&/Retail of farm produce/.test(s1t)&&/1,200,000/.test(s1t),[s1.j.missing,s1t]);
+  ok('supervisor: the review says what the AI mapped, what it found in the case and that nothing is left',s1.j.review&&s1.j.review.mapped.WHAT_THE_COMPANY_SELLS==='business_activity'&&s1.j.review.fixed.includes('ENGAGEMENT_FEE')&&s1.j.review.clean===true&&!s1.j.review.remaining.length,s1.j.review);
+  const s1w=(await call('GET',`/cases/${c.id}/scenarios/${su.j.wizard}`)).j.def.fields.map(f=>f.key),s1x=await getTpl(su.j.id);
+  ok('supervisor: the template is taught: the label is remembered and the case-only detail becomes a wizard question',s1x.label_map.WHAT_THE_COMPANY_SELLS==='business_activity'&&s1w.includes('engagement_fee')&&s1x.ai_review&&s1x.ai_review.clean===true,[s1x.label_map,s1w,s1x.ai_review]);
+  await mreset();
+  const s2=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:su.j.id,force_ai:true}),s2log=(await mlog()).filter(x=>x.method==='POST'&&/^(Map each|FILL THESE)/.test((((x.body||{}).messages||[])[0]||{}).content||'')),s2t=await dl(s2.j.file);
+  ok('supervisor: next time the remembered label is filled with no AI call for it (the fee is still looked up, it is only in the case)',s2.s===200&&/Retail of farm produce/.test(s2t)&&!s2log.some(x=>/WHAT_THE_COMPANY_SELLS/.test(x.body.messages[0].content)),s2log.map(x=>x.body.messages[0].content.slice(0,300)));
+  // a clean template: the AI is not called at all
+  const cleanDoc=await mk(para(run('Company: '),run('[COMPANY NAME]',1))+para(run('Office: '),run('[REGISTERED OFFICE]',1)));
+  const cl1=await upDoc(cleanDoc,'Clean letter');await mreset();
+  const c1=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:cl1.j.id,force_ai:true});
+  ok('supervisor: when nothing is yellow the AI stays out of it',c1.s===200&&!c1.j.missing.length&&c1.j.review===null&&!(await mlog()).some(x=>x.method==='POST'),[c1.j.review,(await mlog()).length]);
+  // a detail the AI cannot find anywhere stays yellow and is reported for a person; it is never invented
+  const noDoc=await mk(para(run('Company: '),run('[COMPANY NAME]',1))+para(run('Passport: '),run('[DIRECTOR PASSPORT NUMBER]',1)));
+  const no1=await upDoc(noDoc,'Passport letter');
+  const n1=await call('POST',`/cases/${c.id}/ai/generate-docx`,{template_id:no1.j.id,force_ai:true}),n1t=await dl(n1.j.file);
+  ok('supervisor: what is not in the case stays yellow, is reported for a person, and nothing is invented',n1.s===200&&n1.j.missing.includes('DIRECTOR_PASSPORT_NUMBER')&&n1.j.review&&n1.j.review.clean===false&&n1.j.review.remaining.includes('DIRECTOR PASSPORT NUMBER')&&/\[DIRECTOR PASSPORT NUMBER\]/.test(n1t),[n1.j.missing,n1.j.review]);
+  // upload with a case: a test fill on that case, so the template is taught before anyone uses it
+  const upCase=async(buf,name,cid)=>{const f=new FormData();f.append('file',new Blob([buf]),name+'.docx');f.append('name',name);if(cid)f.append('case_id',String(cid));const r=await fetch(B+'/templates/from-word',{method:'POST',headers:{cookie:ck},body:f});return{s:r.status,j:await r.json()}};
+  const tr0=await upCase(await mk(para(run('Company: '),run('[Company Name]',1))),'Trial letter A');
+  const tr1=await upCase(await mk(para(run('Company: '),run('[Company Name]',1))),'Trial letter B',c.id);
+  const ccode=(await call('GET','/cases/'+c.id)).j.case.code,tr2=await upCase(await mk(para(run('Company: '),run('[Company Name]',1))),'Trial letter C',ccode);
+  ok('supervisor: the case can be named by its code as well',!!ccode&&tr2.s===200&&tr2.j.review&&tr2.j.review.case_id===c.id,[ccode,tr2.j.review]);
+  ok('supervisor: an upload with a case is test-filled on it and reviewed; without a case there is no review',tr0.s===200&&tr0.j.review===null&&tr1.s===200&&tr1.j.review&&tr1.j.review.clean===true&&tr1.j.review.case_id===c.id,[tr0.j.review,tr1.j.review]);}
  // ================= when the AI is unavailable
  await as('boss@test.co',AP);await call('PUT','/ai/settings',{provider:'anthropic',api_key:'bad-key-0000'});
  let eg=await call('POST',`/cases/${c.id}/ai/generate`,{template_id:t1,mode:'ai'});

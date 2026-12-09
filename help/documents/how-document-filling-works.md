@@ -1,7 +1,7 @@
 ---
 title: How document filling works
 summary: Where the values in a generated document come from, and the rules for blanks, capitals, dates and totals.
-keywords: filling, occupation, nationality, director occupation, secretary occupation, tanzanian, loop, repeat, slots, directors list, how many directors, yellow, unused slot, optional blank, if any, company first, placeholder, gap, blank, capitals, uppercase, return date, shares issued, aggregate nominal value, member name address, word template, docx, derive, missing, how it works, no ai
+keywords: filling, ai supervisor, ai review, occupation, nationality, director occupation, secretary occupation, tanzanian, loop, repeat, slots, directors list, how many directors, yellow, unused slot, optional blank, if any, company first, placeholder, gap, blank, capitals, uppercase, return date, shares issued, aggregate nominal value, member name address, word template, docx, derive, missing, how it works, no ai
 order: 2
 ---
 Understanding this helps you fix a wrong document at the source.
@@ -19,7 +19,7 @@ Understanding this helps you fix a wrong document at the source.
 | Rule | Meaning |
 |---|---|
 | **Gaps** | If a required value is unknown (a date, an amount, a person's missing detail), the placeholder stays highlighted in yellow so someone fills it by hand and nothing wrong is signed. |
-| **AI gap fill** | When the AI is set up, a final pass reads the whole case and fills the remaining yellow `[[gaps]]` and `[LABELS]` from it, even when they were written under another name. A detail that is truly nowhere in the case stays yellow. The AI never invents one. |
+| **AI supervisor** | When the AI is set up and a document still has yellow marks, the AI steps in before it comes out: it finds the detail in the whole case, fills it, and then **fixes the template** so the next document needs no help ([AI review](help:documents/ai-review)). A detail that is truly nowhere in the case stays yellow. The AI never invents one. When nothing is yellow, the AI is not called. |
 | **Optional details** | A detail marked "if any" (previous names, other directorships, an attendee's role) is simply left blank when nobody has it. It is never left yellow. |
 | **People lists follow the company** | The official forms have a fixed number of numbered slots (for example three directors on Form 131, seven members on a resolution). The app counts the people on the **Company** tab, removes the empty slots and copies the last slot for every extra person, so a company with one director gets one director block and a company with five gets five. See below. |
 | **Business occupation** | The occupation saved for the person. If none is saved: **Director** for a director, **Secretary** for a secretary. |
