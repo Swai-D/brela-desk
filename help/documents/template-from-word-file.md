@@ -9,8 +9,8 @@ Use this when you have your own document (a letter, a contract, a form) and want
 
 ## Prepare the Word file once
 
-1. Type each detail that changes in **capitals inside square brackets**, for example `[CLIENT NAME]`, `[ENGAGEMENT FEE]`, `[LETTER DATE]`.
-2. Select the bracketed label and apply the **yellow highlight**. Highlight only the label, not the words around it.
+1. Type each detail that changes inside **square brackets**, for example `[CLIENT NAME]`, `[ENGAGEMENT FEE]`, `[LETTER DATE]`. Capitals are best, but `[Client Name]` and `[CLIENT-NAME]` also work; punctuation such as a full stop, a dash or brackets is ignored (`[TIN NO.]` is read as TIN NO).
+2. Select the bracketed label and apply the **yellow highlight** (Word: **Home → Text Highlight Color**; cell or paragraph **Shading** is not the same and is not recognised). Highlight only the label, not the words around it.
 3. For a detail that may not exist add **, IF ANY** inside the brackets: `[SITE CONTACT, IF ANY]`. When nobody has it, it is left blank (not yellow).
 4. For wording that should be included only sometimes, highlight it yellow **without brackets**, for example "within 14 days". The wizard asks **Include it** or **Leave it out**.
 5. Save as **.docx** (not .doc, not PDF). A PDF cannot keep a fillable layout: save from Word as .docx instead, and the app makes the PDF copy for you.
@@ -48,7 +48,8 @@ Deleting the template also removes the wizard made for it.
 
 | Message | Fix |
 |---|---|
-| "No yellow [LABELS] were found…" | Type the details in capitals inside square brackets and highlight them yellow, then upload again |
+| "No yellow [LABELS] were found…" | Type the details inside square brackets and apply **Text Highlight Color** yellow (not Shading), then upload again |
+| A label stays yellow in the generated document | The app does not hold that detail yet. It is listed under what is missing; answer its wizard question, or add the detail on the **Company** tab, and generate again |
 | "Use a .docx file" | Save the file as .docx in Word |
 | "This Word file could not be read…" | Re-save it in Word and upload again |
 | "A template with this name already exists…" | Choose another **Template name** |
