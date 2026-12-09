@@ -229,14 +229,23 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   SECRETARY_NAME:'secretary_name',COMPANY_SECRETARY:'secretary_name',COMPANY_SECRETARY_NAME:'secretary_name',
   CHAIRMAN_NAME:'chairman_name',SIGNING_DIRECTOR_NAME:'signing_director_name',SIGNATORY_NAME:'signing_director_name',SIGNATORY:'signing_director_name'};
  const labelWords=l=>String(l||'').toUpperCase().replace(/['’]S\b/g,'').replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').replace(/_OPT$/,'');
- const aliasKey=(label,known)=>{
+ const aliasKey=(label,known,vals)=>{
   const u=labelWords(label),direct=LABEL_ALIASES[u]||LABEL_ALIASES[u.replace(/^THE_/,'')];
   const ok=t=>!!t&&known.has(String(t).toUpperCase());
-  if(direct&&ok(direct))return direct;
+  // a value on file beats a key that is merely known: a label for the company's phone should use the company's phone
+  // when the client's own phone is empty (and the other way round)
+  const val=t=>vals?String(vals[String(t).toLowerCase()]??'').trim():'';
+  const pick=(...c)=>{const withValue=c.find(x=>ok(x)&&val(x));return withValue||c.find(x=>ok(x))||null};
+  if(direct&&ok(direct)){
+   if(!vals||val(direct))return direct;
+   if(direct==='client_phone'&&val('company_phone'))return 'company_phone';
+   if(direct==='client_email'&&val('company_email'))return 'company_email';
+   return direct;
+  }
   const has=w=>new RegExp('(^|_)'+w+'(_|$)').test(u);
-  if(has('TIN')||has('VAT'))if(ok('tin'))return 'tin';
-  if(has('PHONE')||has('TEL')||has('TELEPHONE')||has('MOBILE'))if(ok('client_phone'))return 'client_phone';
-  if(has('EMAIL'))if(ok('client_email'))return 'client_email';
+  if(has('TIN')||has('VAT')){const t=pick('tin','company_tin');if(t)return t}
+  if(has('PHONE')||has('TEL')||has('TELEPHONE')||has('MOBILE')){const t=pick('client_phone','company_phone');if(t)return t}
+  if(has('EMAIL')){const t=pick('client_email','company_email');if(t)return t}
   if(has('TRACK')||has('TRACKING'))if(ok('track_number'))return 'track_number';
   if(has('CASE')&&(has('NO')||has('NUMBER')||has('CODE')||has('REF')||has('REFERENCE')||has('FILE')))if(ok('case_code'))return 'case_code';
   if(has('POSTAL')||has('BOX')||has('P_O'))if(ok('postal_address'))return 'postal_address';
@@ -298,10 +307,10 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
  const tryGuard=async(req,kind)=>{try{await guard(req,kind);return true}catch{return false}};
  // Connect the questions a Word file asks to details the system already holds. The static aliases run first; the AI
  // then looks at every remaining label and chooses an existing company/case key when one clearly belongs there.
- const mapWizardFields=async(req,fields,known)=>{
+ const mapWizardFields=async(req,fields,known,vals)=>{
   const out=(fields||[]).map(f=>({...f}));
   const asked=out.filter(f=>!f.core&&f.type!=='choice'&&!f.article&&!/^clause_/.test(f.key));
-  for(const f of asked){const a=aliasKey(f.label,known);if(a&&a!==String(f.key).toLowerCase())f.maps_to=a}
+  for(const f of asked){const a=aliasKey(f.label,known,vals);if(a&&a!==String(f.key).toLowerCase())f.maps_to=a}
   const rest=asked.filter(f=>!f.maps_to||String(f.maps_to).toLowerCase()===String(f.key).toLowerCase());
   if(!rest.length||!await tryGuard(req,'map'))return out;
   try{
@@ -368,10 +377,13 @@ module.exports=(app,{q,one,wrap,fail,need,can,P,audit,caseInfo,log,up,AI,E})=>{
   let cur=first,vals={...values};
   if(!cur.missing.length)return{r:cur,values:vals,review:null};// nothing is yellow: the AI stays out of it
   const rev={fixed:[],mapped:{},asked:[],remaining:[],used_ai:false};
-  const lower={};for(const [k,v] of Object.entries((ctx&&ctx.values)||{})){const x=String(v??'').trim();if(x)lower[String(k).toLowerCase()]=x}
+  const lower={};
+  // the values the fill already has (company profile, people as DIRECTOR_1_NAME, defaults) count too, not only the raw case context
+  for(const [k,v] of Object.entries((ctx&&ctx.values)||{})){const x=String(v??'').trim();if(x)lower[String(k).toLowerCase()]=x}
+  for(const [k,v] of Object.entries(values||{})){const x=String(v??'').trim();if(x)lower[String(k).toLowerCase()]=x}
   let keys=cur.missing.filter(k=>/^[A-Za-z][A-Za-z0-9_]*$/.test(k));
   // 1. a label that means a detail the app already holds under another name
-  if(keys.length){try{const known=await knownKeys(caseId),mp=await mapWizardFields(req,keys.map(k=>({key:k.toLowerCase(),label:E.labelFromKey(k)})),known);
+  if(keys.length){try{const known=await knownKeys(caseId),mp=await mapWizardFields(req,keys.map(k=>({key:k.toLowerCase(),label:E.labelFromKey(k)})),known,lower);
    for(const f of mp){const src=String(f.maps_to||'').toLowerCase(),K=keys.find(k=>k.toLowerCase()===f.key);if(K&&src&&src!==f.key&&lower[src]!==undefined){vals[K]=lower[src];rev.mapped[K]=src}}}catch{}}
   // 2. what is left: look it up in the whole case (the same material as "Ask about this case")
   const left=keys.filter(k=>vals[k]===undefined);

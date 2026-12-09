@@ -489,8 +489,17 @@ function compose(row){
   people:(a,c)=>b?b.people(a,c):[]}}
 // what the case page needs to draw the form
 // the form for the UI (functions removed)
-const publicDef=(s,ctx,profile)=>({aiDraft:!!s.aiDraft,id:s.id,title:s.title,icon:s.icon,desc:s.desc,fields:s.fields.map(f=>({key:f.key,label:f.label,type:f.type,req:f.req,from:f.from,max:f.max,ph:f.ph,help:f.help,group:f.group||'Questions',show:f.show,opts:f.opts,cols:f.cols,ai:f.ai,article:f.article,pair:f.pair,pairOf:f.pairOf,def:f.article?((profile||{})[f.key.slice(4)]||f.def):f.def,
+const publicDef=(s,ctx,profile)=>{
+ // the same values the Word file is filled with (company profile, first director as DIRECTOR_1_NAME ...), so a question
+ // whose detail is already on file opens with that value instead of asking a person for it again
+ const pv=ctx?require('./docs').packageValues(ctx):{};
+ const val=k=>{const kk=String(k||'').toLowerCase();if(!kk)return '';
+  let x=ctx&&ctx.values?ctx.values[kk]:'';
+  if(String(x??'').trim()==='')x=pv[kk.toUpperCase()]||'';
+  if(String(x??'').trim()===''&&/^client_/.test(kk))x=(ctx&&ctx.values?ctx.values[kk.replace(/^client_/,'company_')]:'')||'';
+  return String(x??'')};
+ return{aiDraft:!!s.aiDraft,id:s.id,title:s.title,icon:s.icon,desc:s.desc,fields:s.fields.map(f=>({key:f.key,label:f.label,type:f.type,req:f.req,from:f.from,max:f.max,ph:f.ph,help:f.help,group:f.group||'Questions',show:f.show,opts:f.opts,cols:f.cols,ai:f.ai,article:f.article,pair:f.pair,pairOf:f.pairOf,def:f.article?((profile||{})[f.key.slice(4)]||f.def):f.def,
   // a question mapped to a company/case detail is offered with that value already in it (the person can change it)
-  prefill:f.maps_to&&ctx&&ctx.values?String(ctx.values[String(f.maps_to).toLowerCase()]??''):''}))});
+  prefill:f.maps_to?val(f.maps_to):''}))}};
 const comma_=comma;
 module.exports={BUILTIN,byId,compose,companyView,publicDef,words,joinAnd,fmtD,ordD,addDays,tc,ARTICLE_KEYS,list,comma:comma_,matchRe};
