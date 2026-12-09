@@ -19,6 +19,13 @@ const PKG=path.join(__dirname,'..','Templates_Package','Templates_Package');
   ok('every XML part of the filled Word file has exactly one XML declaration, at the very start (Word refuses the file otherwise)',bad.length===0&&!!Z.file('word/document.xml'),bad)}
  const text=(await mammoth.extractRawText({buffer:r.buffer})).value;
  ok('the filled Word file contains the sample values',text.includes('RAHU MULTISERVICES COMPANY LIMITED')&&text.includes('Ronald Baraka Shelukindo'));
+ // your own Word file: a yellow [LABEL] is recognised whatever its capitals or punctuation, and an unknown one is reported, never left yellow in silence
+ {const D=require('docx'),hlr=t=>new D.TextRun({text:t,highlight:'yellow'}),labels=['[COMPANY NAME]','[Company Name]','[company name]','[CLIENT-NAME]','[TIN NO.]','[SHARE CAPITAL (TZS)]'];
+  const wb=await D.Packer.toBuffer(new D.Document({sections:[{children:labels.map(l=>new D.Paragraph({children:[new D.TextRun('x: '),hlr(l)]}))}]}));
+  const sc=await E.docxScan(wb),keys=sc.labels.map(l=>l.key);
+  ok('a custom Word file: labels in any capitals or punctuation are found by the scan',['COMPANY_NAME','CLIENT_NAME','TIN_NO','SHARE_CAPITAL_TZS'].every(k=>keys.includes(k)),keys);
+  const rr=await E.docxFill(wb,{COMPANY_NAME:'ACME LTD',CLIENT_NAME:'ACME LTD'},{custom:true}),tx=(await mammoth.extractRawText({buffer:rr.buffer})).value;
+  ok('a custom Word file: [Company Name], [company name] and [CLIENT-NAME] are filled; the unknown ones are reported as missing',(tx.match(/ACME LTD/g)||[]).length===4&&rr.missing.includes('TIN_NO')&&rr.missing.includes('SHARE_CAPITAL_TZS')&&!rr.missing.some(k=>/^\?/.test(k)),[tx,rr.missing])}
  // repeating people: slots follow the real number of directors, members and attendees; optional details are blank, not yellow
  {const JSZ=require('jszip'),PERSON=(n,roles)=>({full_name:n,roles,nationality:'TANZANIAN',address:'PLOT 1, DAR ES SALAAM',dob:'1980-01-01',occupation:'BUSINESS',shares:'1000'});
   const vals=(nd,nm)=>{const ppl=[...Array.from({length:nd},(_,i)=>PERSON('DIRECTOR NUMBER '+(i+1),['director','shareholder'])),PERSON('SECRETARY ONE',['secretary']),...Array.from({length:Math.max(0,nm-nd)},(_,i)=>PERSON('EXTRA MEMBER '+(i+1),['shareholder']))];
